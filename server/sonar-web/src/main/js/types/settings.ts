@@ -57,6 +57,7 @@ export enum GlobalSettingKeys {
   CodescanResolutionTransferEnabled = 'codescan.cloud.resolutionTransfer.enabled',
   CodescanIpAllowlistEnabled = 'codescan.cloud.ipAllowlist.enabled',
   CodescanAiCustomRulesEnabled = 'codescan.cloud.aiCustomRules.enabled',
+  CodescanSlackEnabled = 'codescan.cloud.slack.enabled',
 }
 
 export type SettingDefinitionAndValue = {
