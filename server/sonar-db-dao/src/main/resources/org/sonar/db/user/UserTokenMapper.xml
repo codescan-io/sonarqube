@@ -109,6 +109,9 @@
           OR lower(t.name) LIKE #{searchText, jdbcType=VARCHAR} ESCAPE '/'
         )
       </if>
+      <if test="createdAfter != null">
+        AND t.created_at &gt;= #{createdAfter, jdbcType=BIGINT}
+      </if>
       <if test="createdBefore != null">
         AND t.created_at &lt; #{createdBefore, jdbcType=BIGINT}
       </if>

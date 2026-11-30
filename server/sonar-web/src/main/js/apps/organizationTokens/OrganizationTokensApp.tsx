@@ -22,8 +22,8 @@ import * as React from 'react';
 import { Helmet } from 'react-helmet-async';
 import { FormattedMessage } from 'react-intl';
 import {
-  Checkbox,
   ContentCell,
+  DateRangePicker,
   InputSearch,
   LargeCenteredLayout,
   PageContentFontWrapper,
@@ -35,12 +35,15 @@ import ConfirmButton from '../../components/controls/ConfirmButton';
 import ListFooter from '../../components/controls/ListFooter';
 import DateFromNow from '../../components/intl/DateFromNow';
 import DateTimeFormatter from '../../components/intl/DateTimeFormatter';
+import { toISO8601WithOffsetString, toShortISO8601String } from '../../helpers/dates';
 import { translate, translateWithParameters } from '../../helpers/l10n';
 import { OrganizationUserToken } from '../../types/token';
 import { Organization, Paging } from '../../types/types';
 import { withOrganizationContext } from '../organizations/OrganizationContext';
+import { downloadTokensCsv } from './exportCsv';
 
 const PAGE_SIZE = 50;
+const EXPORT_PAGE_SIZE = 500;
 const OLD_TOKEN_DAYS = 30;
 const COLUMN_WIDTHS = ['auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', '1%'];
 
@@ -48,11 +51,26 @@ interface Props {
   organization?: Organization;
 }
 
-/** yyyy-MM-dd of the day OLD_TOKEN_DAYS ago, sent as the createdBefore filter. */
-function oldTokenThreshold() {
-  const date = new Date();
-  date.setDate(date.getDate() - OLD_TOKEN_DAYS);
-  return date.toISOString().slice(0, 10);
+interface DateRange {
+  from?: Date;
+  to?: Date;
+}
+
+function startOfDay(date: Date, plusDays = 0) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() + plusDays);
+  return d;
+}
+
+/**
+ * Converts the picked (local) days into API filters: createdAfter = start of the "from" day (inclusive),
+ * createdBefore = start of the day after "to" (exclusive), so the whole end day is included.
+ */
+function toDateFilters({ from, to }: DateRange) {
+  return {
+    ...(from ? { createdAfter: toISO8601WithOffsetString(startOfDay(from)) } : {}),
+    ...(to ? { createdBefore: toISO8601WithOffsetString(startOfDay(to, 1)) } : {}),
+  };
 }
 
 export function OrganizationTokensApp({ organization }: Readonly<Props>) {
@@ -61,8 +79,17 @@ export function OrganizationTokensApp({ organization }: Readonly<Props>) {
   const [paging, setPaging] = React.useState<Paging>();
   const [loading, setLoading] = React.useState(true);
   const [query, setQuery] = React.useState('');
-  const [onlyOld, setOnlyOld] = React.useState(false);
+  const [dateRange, setDateRange] = React.useState<DateRange>({});
   const [revoking, setRevoking] = React.useState<string>();
+  const [exporting, setExporting] = React.useState(false);
+
+  const filters = React.useMemo(
+    () => ({
+      ...(query.length >= 2 ? { q: query } : {}),
+      ...toDateFilters(dateRange),
+    }),
+    [query, dateRange],
+  );
 
   const fetchPage = React.useCallback(
     (page: number) => {
@@ -74,8 +101,7 @@ export function OrganizationTokensApp({ organization }: Readonly<Props>) {
         organization: organizationKey,
         p: page,
         ps: PAGE_SIZE,
-        ...(query.length >= 2 ? { q: query } : {}),
-        ...(onlyOld ? { createdBefore: oldTokenThreshold() } : {}),
+        ...filters,
       })
         .then((response) => {
           setTokens((prev) => (page === 1 ? response.userTokens : [...prev, ...response.userTokens]));
@@ -83,7 +109,7 @@ export function OrganizationTokensApp({ organization }: Readonly<Props>) {
         })
         .finally(() => setLoading(false));
     },
-    [organizationKey, query, onlyOld],
+    [organizationKey, filters],
   );
 
   React.useEffect(() => {
@@ -95,6 +121,41 @@ export function OrganizationTokensApp({ organization }: Readonly<Props>) {
   const handleLoadMore = () => {
     if (paging) {
       fetchPage(paging.pageIndex + 1).catch(() => {});
+    }
+  };
+
+  /** Tokens created more than OLD_TOKEN_DAYS days ago: no start date, end date = OLD_TOKEN_DAYS + 1 days ago. */
+  const handleOlderThanPreset = () => {
+    setDateRange({ to: startOfDay(new Date(), -(OLD_TOKEN_DAYS + 1)) });
+  };
+
+  /** Fetches every page matching the current filters (same org-scoped API) and downloads them as CSV. */
+  const handleExport = async () => {
+    if (!organizationKey) {
+      return;
+    }
+    setExporting(true);
+    try {
+      const all: OrganizationUserToken[] = [];
+      let page = 1;
+      let total = 0;
+      do {
+        // eslint-disable-next-line no-await-in-loop
+        const response = await searchOrganizationTokens({
+          organization: organizationKey,
+          p: page,
+          ps: EXPORT_PAGE_SIZE,
+          ...filters,
+        });
+        all.push(...response.userTokens);
+        total = response.paging.total;
+        page += 1;
+      } while (all.length < total && page <= Math.ceil(total / EXPORT_PAGE_SIZE));
+      downloadTokensCsv(all, `${organizationKey}-user-tokens-${toShortISO8601String(new Date())}.csv`);
+    } catch {
+      /* error already shown by throwGlobalError */
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -149,11 +210,27 @@ export function OrganizationTokensApp({ organization }: Readonly<Props>) {
             size="large"
             value={query}
           />
-          <Checkbox checked={onlyOld} onCheck={setOnlyOld}>
-            <span className="sw-ml-2">
-              {translateWithParameters('organization.tokens.older_than_x_days', OLD_TOKEN_DAYS)}
-            </span>
-          </Checkbox>
+          <DateRangePicker
+            endClearButtonLabel={translate('clear.end')}
+            fromLabel={translate('start_date')}
+            inputSize="small"
+            onChange={setDateRange}
+            startClearButtonLabel={translate('clear.start')}
+            toLabel={translate('end_date')}
+            value={dateRange}
+          />
+          <Button onClick={handleOlderThanPreset} variety={ButtonVariety.Default}>
+            {translateWithParameters('organization.tokens.older_than_x_days', OLD_TOKEN_DAYS)}
+          </Button>
+          <Button
+            className="sw-ml-auto"
+            isDisabled={exporting || !paging || paging.total === 0}
+            isLoading={exporting}
+            onClick={handleExport}
+            variety={ButtonVariety.Primary}
+          >
+            {translate('organization.tokens.export_csv')}
+          </Button>
         </div>
 
         <Spinner isLoading={loading && tokens.length === 0}>

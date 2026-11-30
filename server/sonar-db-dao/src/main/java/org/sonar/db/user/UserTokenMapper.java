@@ -47,10 +47,11 @@ public interface UserTokenMapper {
   List<UserTokenDto> selectTokensExpiredOnDate(@Param("timestamp") long timestamp);
 
   List<OrganizationUserTokenDto> selectByOrganizationUuid(@Param("organizationUuid") String organizationUuid,
-    @Nullable @Param("searchText") String searchText, @Nullable @Param("createdBefore") Long createdBefore,
-    @Param("pagination") Pagination pagination);
+    @Nullable @Param("searchText") String searchText, @Nullable @Param("createdAfter") Long createdAfter,
+    @Nullable @Param("createdBefore") Long createdBefore, @Param("pagination") Pagination pagination);
 
   int countByOrganizationUuid(@Param("organizationUuid") String organizationUuid,
-    @Nullable @Param("searchText") String searchText, @Nullable @Param("createdBefore") Long createdBefore);
+    @Nullable @Param("searchText") String searchText, @Nullable @Param("createdAfter") Long createdAfter,
+    @Nullable @Param("createdBefore") Long createdBefore);
 
 }

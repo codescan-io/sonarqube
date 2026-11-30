@@ -33,6 +33,7 @@ import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.user.OrganizationUserTokenDto;
 import org.sonar.server.user.UserSession;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Optional.ofNullable;
 import static org.sonar.api.utils.DateUtils.formatDateTime;
 import static org.sonar.api.utils.DateUtils.parseDateOrDateTime;
@@ -49,6 +50,7 @@ public class SearchOrganizationTokensAction implements UserTokensWsAction {
   static final String ACTION_SEARCH_ORGANIZATION = "search_organization";
   static final String PARAM_ORGANIZATION = "organization";
   static final String PARAM_QUERY = "q";
+  static final String PARAM_CREATED_AFTER = "createdAfter";
   static final String PARAM_CREATED_BEFORE = "createdBefore";
   static final String PARAM_PAGE = "p";
   static final String PARAM_PAGE_SIZE = "ps";
@@ -81,8 +83,12 @@ public class SearchOrganizationTokensAction implements UserTokensWsAction {
       .setMinimumLength(2)
       .setExampleValue("g.hopper");
 
+    action.createParam(PARAM_CREATED_AFTER)
+      .setDescription("Only return tokens created on or after this date or datetime (inclusive)")
+      .setExampleValue("2024-01-01");
+
     action.createParam(PARAM_CREATED_BEFORE)
-      .setDescription("Only return tokens created before this date or datetime. Used to find old tokens.")
+      .setDescription("Only return tokens created before this date or datetime (exclusive). Used to find old tokens.")
       .setExampleValue("2024-01-31");
 
     action.createParam(PARAM_PAGE)
@@ -99,7 +105,10 @@ public class SearchOrganizationTokensAction implements UserTokensWsAction {
   public void handle(Request request, Response response) throws Exception {
     String organizationKey = request.mandatoryParam(PARAM_ORGANIZATION);
     String searchText = request.param(PARAM_QUERY);
-    Long createdBefore = parseCreatedBefore(request.param(PARAM_CREATED_BEFORE));
+    Long createdAfter = parseDate(request.param(PARAM_CREATED_AFTER));
+    Long createdBefore = parseDate(request.param(PARAM_CREATED_BEFORE));
+    checkArgument(createdAfter == null || createdBefore == null || createdAfter < createdBefore,
+      "'%s' must be earlier than '%s'", PARAM_CREATED_AFTER, PARAM_CREATED_BEFORE);
     int page = Math.max(1, request.mandatoryParamAsInt(PARAM_PAGE));
     int pageSize = request.mandatoryParamAsInt(PARAM_PAGE_SIZE);
 
@@ -109,9 +118,9 @@ public class SearchOrganizationTokensAction implements UserTokensWsAction {
       userSession.checkLoggedIn().checkPermission(ADMINISTER, organization);
 
       String organizationUuid = organization.getUuid();
-      int total = dbClient.userTokenDao().countByOrganization(dbSession, organizationUuid, searchText, createdBefore);
+      int total = dbClient.userTokenDao().countByOrganization(dbSession, organizationUuid, searchText, createdAfter, createdBefore);
       List<OrganizationUserTokenDto> tokens = dbClient.userTokenDao().selectByOrganization(dbSession, organizationUuid, searchText,
-        createdBefore, Pagination.forPage(page).andSize(pageSize));
+        createdAfter, createdBefore, Pagination.forPage(page).andSize(pageSize));
 
       try (JsonWriter json = response.newJsonWriter()) {
         json.beginObject();
@@ -148,7 +157,7 @@ public class SearchOrganizationTokensAction implements UserTokensWsAction {
   }
 
   @CheckForNull
-  private static Long parseCreatedBefore(@Nullable String value) {
+  private static Long parseDate(@Nullable String value) {
     if (value == null || value.isBlank()) {
       return null;
     }

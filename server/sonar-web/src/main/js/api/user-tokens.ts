@@ -48,6 +48,7 @@ export function revokeToken(data: { login?: string; name: string }) {
  * the backend scopes everything by the organization key.
  */
 export function searchOrganizationTokens(data: {
+  createdAfter?: string;
   createdBefore?: string;
   organization: string;
   p?: number;

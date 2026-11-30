@@ -90,15 +90,17 @@ public class UserTokenDao implements Dao {
 
   /**
    * Tokens of the members of the given organization, oldest first.
+   * {@code createdAfter} is inclusive, {@code createdBefore} is exclusive (both epoch millis, optional).
    * Project analysis tokens of projects outside the organization are excluded.
    */
   public List<OrganizationUserTokenDto> selectByOrganization(DbSession dbSession, String organizationUuid, @Nullable String searchText,
-    @Nullable Long createdBefore, Pagination pagination) {
-    return mapper(dbSession).selectByOrganizationUuid(organizationUuid, toLikeValue(searchText), createdBefore, pagination);
+    @Nullable Long createdAfter, @Nullable Long createdBefore, Pagination pagination) {
+    return mapper(dbSession).selectByOrganizationUuid(organizationUuid, toLikeValue(searchText), createdAfter, createdBefore, pagination);
   }
 
-  public int countByOrganization(DbSession dbSession, String organizationUuid, @Nullable String searchText, @Nullable Long createdBefore) {
-    return mapper(dbSession).countByOrganizationUuid(organizationUuid, toLikeValue(searchText), createdBefore);
+  public int countByOrganization(DbSession dbSession, String organizationUuid, @Nullable String searchText, @Nullable Long createdAfter,
+    @Nullable Long createdBefore) {
+    return mapper(dbSession).countByOrganizationUuid(organizationUuid, toLikeValue(searchText), createdAfter, createdBefore);
   }
 
   @CheckForNull
