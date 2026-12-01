@@ -80,6 +80,8 @@ public class OrganizationDto {
   private boolean inviteUsersEnabled;
   private boolean isArchived;
   private long archivedAt;
+  private boolean ipAllowlistEnabled;
+  private boolean ipAllowlistAppliesToAdmins;
   private boolean retainIssueHistoryEnabled;
 
   public String getUuid() {
@@ -210,6 +212,24 @@ public class OrganizationDto {
     this.archivedAt = archivedAt;
   }
 
+  public boolean isIpAllowlistEnabled() {
+    return ipAllowlistEnabled;
+  }
+
+  public OrganizationDto setIpAllowlistEnabled(boolean ipAllowlistEnabled) {
+    this.ipAllowlistEnabled = ipAllowlistEnabled;
+    return this;
+  }
+
+  public boolean isIpAllowlistAppliesToAdmins() {
+    return ipAllowlistAppliesToAdmins;
+  }
+
+  public OrganizationDto setIpAllowlistAppliesToAdmins(boolean ipAllowlistAppliesToAdmins) {
+    this.ipAllowlistAppliesToAdmins = ipAllowlistAppliesToAdmins;
+    return this;
+  }
+
   public boolean isRetainIssueHistoryEnabled() {
     return retainIssueHistoryEnabled;
   }
@@ -251,6 +271,8 @@ public class OrganizationDto {
             ", createdAt=" + createdAt +
             ", updatedAt=" + updatedAt +
             ", inviteUsersEnabled=" + inviteUsersEnabled +
+            ", ipAllowlistEnabled=" + ipAllowlistEnabled +
+            ", ipAllowlistAppliesToAdmins=" + ipAllowlistAppliesToAdmins +
             ", retainIssueHistoryEnabled=" + retainIssueHistoryEnabled +
             '}';
   }
