@@ -212,6 +212,42 @@ class RetainedIssueDaoInsertIssuesOfBranchIT {
   }
 
   @Test
+  void storesNoTargetForABranchWhoseReferenceIsItself_whenRetainedAgain() {
+    branchWithFile(true, "branch-1", "feature-x", "BRANCH", "branch-1");
+    RetainFixtures.closedIssue(db, "ISSUE-1", "branch-1", "file-1", CODE_SMELL, 1_000L);
+    RetainFixtures.closedIssue(db, "ISSUE-2", "branch-1", "file-1", CODE_SMELL, 2_000L);
+    RetainFixtures.retainIssues(db, db.getSession(), "branch-1", IssueStatus.FIXED, null, 1_000L, List.of("ISSUE-1"));
+    db.getSession().commit();
+
+    RetainFixtures.retainIssues(db, db.getSession(), "branch-1", IssueStatus.FIXED, null, 2_000L, List.of("ISSUE-2"));
+    db.getSession().commit();
+
+    assertThat(retainedBranches(db))
+      .extracting(row -> row.get("BRANCH_KEY"), row -> row.get("TARGET_BRANCH_KEY"), row -> row.get("TARGET_BRANCH_UUID"))
+      .containsExactly(tuple("feature-x", null, null));
+  }
+
+  @Test
+  void storesNoTargetForABranchWhoseReferenceBranchIsRetained() {
+    RetainFixtures.project(db, true, "project-1");
+    RetainFixtures.branch(db, "branch-main", "project-1", "main", "BRANCH", null);
+    RetainFixtures.branch(db, "branch-1", "project-1", "feature-x", "BRANCH", "branch-main");
+    RetainFixtures.file(db, "file-main", "branch-main", "project-1:src/Main.cls");
+    RetainFixtures.file(db, "file-1", "branch-1", "project-1:src/Foo.cls");
+    RetainFixtures.closedIssue(db, "ISSUE-MAIN", "branch-main", "file-main", CODE_SMELL, 1_000L);
+    RetainFixtures.closedIssue(db, "ISSUE-1", "branch-1", "file-1", CODE_SMELL, 2_000L);
+    RetainFixtures.retainIssues(db, db.getSession(), "branch-main", IssueStatus.FIXED, null, 1_000L, List.of("ISSUE-MAIN"));
+    db.getSession().commit();
+
+    RetainFixtures.retainIssues(db, db.getSession(), "branch-1", IssueStatus.FIXED, null, 2_000L, List.of("ISSUE-1"));
+    db.getSession().commit();
+
+    assertThat(retainedBranches(db))
+      .extracting(row -> row.get("BRANCH_KEY"), row -> row.get("TARGET_BRANCH_KEY"), row -> row.get("TARGET_BRANCH_UUID"))
+      .containsExactlyInAnyOrder(tuple("main", null, null), tuple("feature-x", null, null));
+  }
+
+  @Test
   void storesThePullRequestTargetAndRefreshesARenamedBranch() {
     RetainFixtures.project(db, true, "project-1");
     RetainFixtures.branch(db, "branch-main", "project-1", "main", "BRANCH", null);

@@ -13,12 +13,15 @@
       pb.kee as "branchKey",
       pb.branch_type as "branchType",
       pb.pull_request_binary as "pullRequestBinary",
-      <!-- a deleted target's name: stored while the pull request still points at it, else the target's own retained row -->
-      coalesce(
-        tb.kee,
-        case when d.target_branch_uuid = pb.merge_branch_uuid then d.target_branch_key end,
-        (select td.branch_key from cs_retain_details td where td.branch_uuid = pb.merge_branch_uuid)
-      ) as "targetBranchKey",
+      <!-- a deleted target's name: stored while the pull request still points at it, else the target's own retained row;
+           a branch has no target, its merge_branch_uuid being its reference branch -->
+      case when pb.branch_type = 'PULL_REQUEST' then
+        coalesce(
+          tb.kee,
+          case when d.target_branch_uuid = pb.merge_branch_uuid then d.target_branch_key end,
+          (select td.branch_key from cs_retain_details td where td.branch_uuid = pb.merge_branch_uuid)
+        )
+      end as "targetBranchKey",
       case when pb.branch_type = 'PULL_REQUEST' then pb.merge_branch_uuid end as "targetBranchUuid",
       o.retain_issue_history_enabled as "retainEnabled",
       d.branch_uuid as "retainedBranchUuid",

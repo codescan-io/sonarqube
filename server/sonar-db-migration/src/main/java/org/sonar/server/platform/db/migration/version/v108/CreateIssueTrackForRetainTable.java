@@ -62,7 +62,10 @@ public class CreateIssueTrackForRetainTable extends CreateTableChange {
   /** The issue's own status and resolution, copied as 'issues' stores them; the export derives what it shows. */
   static final String STATUS_COLUMN = "status";
   static final String RESOLUTION_COLUMN = "resolution";
-  /** Reads by branch: the CSV export, the comment copy at branch deletion and project deletion. */
+  /**
+   * Reads by branch, in key order: the CSV export pages a branch by issue key, so each page is a range of this index.
+   * Also serves the reads by branch alone: the comment copy at branch deletion and project deletion.
+   */
   static final String BRANCH_INDEX_NAME = "ix_cs_issue_track_retain_br";
 
   private static final int ENTITY_UUID_SIZE = 50;
@@ -100,6 +103,7 @@ public class CreateIssueTrackForRetainTable extends CreateTableChange {
       .setTable(tableName)
       .setName(BRANCH_INDEX_NAME)
       .addColumn(BRANCH_UUID_COLUMN, false)
+      .addColumn(ISSUE_KEE_COLUMN, false)
       .build());
   }
 }

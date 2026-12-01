@@ -65,7 +65,7 @@ class CreateIssueTrackForRetainTableTest {
 
     db.assertTableExists(TABLE_NAME);
     db.assertPrimaryKey(TABLE_NAME, "pk_cs_issue_track_for_retain", ISSUE_KEE_COLUMN);
-    db.assertIndex(TABLE_NAME, BRANCH_INDEX_NAME, "branch_uuid");
+    db.assertIndex(TABLE_NAME, BRANCH_INDEX_NAME, "branch_uuid", "issue_kee");
     db.assertColumnDefinition(TABLE_NAME, BRANCH_UUID_COLUMN, VARCHAR, 50, false);
     db.assertColumnDefinition(TABLE_NAME, ISSUE_KEE_COLUMN, VARCHAR, 50, false);
     db.assertColumnDefinition(TABLE_NAME, RETAINED_STATUS_COLUMN, VARCHAR, 20, false);
