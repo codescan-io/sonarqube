@@ -139,6 +139,7 @@ import org.sonar.server.hotspot.ws.HotspotsWsModule;
 import org.sonar.server.issue.AddTagsAction;
 import org.sonar.server.issue.AssignAction;
 import org.sonar.server.issue.CodeIssueExceptionExpiryService;
+import org.sonar.server.issue.IssueProliferationSubmitter;
 import org.sonar.server.issue.CommentAction;
 import org.sonar.server.issue.IssueChangePostProcessorImpl;
 import org.sonar.server.issue.PrioritizedRulesFeature;
@@ -201,6 +202,9 @@ import org.sonar.server.platform.telemetry.TelemetryUserEnabledProvider;
 import org.sonar.server.platform.telemetry.TelemetryVersionProvider;
 import org.sonar.server.platform.web.ActionDeprecationLoggerInterceptor;
 import org.sonar.server.platform.web.CustomerAdminFilter;
+import org.sonar.server.platform.web.IpAllowlistActionInterceptor;
+import org.sonar.server.platform.web.IpAllowlistApiV2Filter;
+import org.sonar.server.platform.web.IpAllowlistRequestCheck;
 import org.sonar.server.platform.web.SonarLintConnectionFilter;
 import org.sonar.server.platform.web.WebServiceFilter;
 import org.sonar.server.platform.web.WebServiceReroutingFilter;
@@ -422,10 +426,13 @@ public class PlatformLevel4 extends PlatformLevel {
 
       // web services
       ActionDeprecationLoggerInterceptor.class,
+      IpAllowlistRequestCheck.class,
+      IpAllowlistActionInterceptor.class,
       WebServiceEngine.class,
       new WebServicesWsModule(),
       new EsMigrationsWsModule(),
       SonarLintConnectionFilter.class,
+      IpAllowlistApiV2Filter.class,
       WebServiceFilter.class,
       WebServiceReroutingFilter.class,
       CustomerAdminFilter.class,
@@ -532,6 +539,9 @@ public class PlatformLevel4 extends PlatformLevel {
       SetSeverityAction.class,
       CommentAction.class,
       CodeIssueExceptionExpiryService.class,
+      // ProliferationIssueStorage and IssueMarkingProliferationService live in the compute engine container only:
+      // the web server queues the task, it never performs the writes, and isProliferable is static.
+      IssueProliferationSubmitter.class,
       TransitionAction.class,
       AddTagsAction.class,
       RemoveTagsAction.class,
