@@ -69,6 +69,9 @@ it('should list the projects of a profile that is not the default without the de
   expect(
     screen.getByRole('button', { name: 'quality_profiles.change_projects' }),
   ).toBeInTheDocument();
+  expect(getProfileProjects).toHaveBeenCalledWith(
+    expect.not.objectContaining({ includeDefaultAssociations: true }),
+  );
 });
 
 it('should search the projects using a default profile', async () => {
@@ -142,18 +145,33 @@ it('should not search with fewer than 2 characters, like the projects page', asy
   expect(screen.getByRole('link', { name: 'Project One' })).toBeInTheDocument();
 });
 
-it('should not offer to search the projects of a profile that is not the default', async () => {
-  renderProfileProjects({ isDefault: false });
-
+it('should search the projects of a profile that is not the default', async () => {
+  const user = userEvent.setup();
+  renderProfileProjects({ isDefault: false, actions: { associateProjects: true } });
   expect(await screen.findByRole('link', { name: 'Project One' })).toBeInTheDocument();
-  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+
+  jest.mocked(getProfileProjects).mockResolvedValue({
+    more: false,
+    paging: { pageIndex: 1, pageSize: 100, total: 0 },
+    results: [],
+  });
+  await user.type(screen.getByRole('searchbox'), 'unknown');
+
+  expect(await screen.findByText('no_results_search')).toBeInTheDocument();
+  expect(getProfileProjects).toHaveBeenLastCalledWith(
+    expect.objectContaining({ key: 'profile-1', q: 'unknown', p: 1 }),
+  );
+  expect(
+    screen.getByRole('button', { name: 'quality_profiles.change_projects' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('quality_profiles.projects_for_default')).not.toBeInTheDocument();
 });
 
 it('should reload only the project list when the profile becomes the default', async () => {
   const profile = mockQualityProfile({ key: 'profile-1', isDefault: false });
   const { rerender } = renderComponent(<ProfileProjects organization="org-1" profile={profile} />);
   expect(await screen.findByRole('link', { name: 'Project One' })).toBeInTheDocument();
-  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  expect(screen.queryByText('quality_profiles.projects_for_default')).not.toBeInTheDocument();
 
   jest.mocked(getProfileProjects).mockResolvedValue({
     more: false,
@@ -167,8 +185,10 @@ it('should reload only the project list when the profile becomes the default', a
 
   expect(await screen.findByRole('link', { name: 'Project Two' })).toBeInTheDocument();
   expect(screen.getByText('quality_profiles.projects_for_default')).toBeInTheDocument();
-  expect(screen.getByRole('searchbox')).toBeInTheDocument();
   expect(getProfileProjects).toHaveBeenCalledTimes(2);
+  expect(getProfileProjects).toHaveBeenLastCalledWith(
+    expect.objectContaining({ includeDefaultAssociations: true }),
+  );
 });
 
 it('should keep the search and the default projects when showing more', async () => {
@@ -176,23 +196,20 @@ it('should keep the search and the default projects when showing more', async ()
   renderProfileProjects({ isDefault: true });
   expect(await screen.findByRole('link', { name: 'Project One' })).toBeInTheDocument();
 
-  jest.mocked(getProfileProjects).mockImplementation(({ p }) =>
-    Promise.resolve(
-      p === 2
-        ? {
-            more: false,
-            paging: { pageIndex: 2, pageSize: 1, total: 2 },
-            results: [{ key: 'project-2', name: 'Project Two', selected: true }],
-          }
-        : {
-            more: true,
-            paging: { pageIndex: 1, pageSize: 1, total: 2 },
-            results: [{ key: 'project-1', name: 'Project One', selected: true }],
-          },
-    ),
-  );
+  jest.mocked(getProfileProjects).mockResolvedValue({
+    more: true,
+    paging: { pageIndex: 1, pageSize: 1, total: 2 },
+    results: [{ key: 'project-1', name: 'Project One', selected: true }],
+  });
   await user.type(screen.getByRole('searchbox'), 'project');
-  await user.click(await screen.findByRole('button', { name: 'show_more' }));
+  const showMore = await screen.findByRole('button', { name: 'show_more' });
+
+  jest.mocked(getProfileProjects).mockResolvedValueOnce({
+    more: false,
+    paging: { pageIndex: 2, pageSize: 1, total: 2 },
+    results: [{ key: 'project-2', name: 'Project Two', selected: true }],
+  });
+  await user.click(showMore);
 
   expect(await screen.findByRole('link', { name: 'Project Two' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Project One' })).toBeInTheDocument();
