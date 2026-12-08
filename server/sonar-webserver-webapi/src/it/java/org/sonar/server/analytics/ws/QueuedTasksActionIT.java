@@ -61,6 +61,7 @@ class QueuedTasksActionIT {
 
   @BeforeEach
   void setUp() {
+    testing.enableAnalytics();
     when(system2.now()).thenReturn(NOW);
     organization = testing.insertOrganization("analytics-org");
     project = testing.insertProject(organization);

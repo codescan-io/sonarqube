@@ -24,6 +24,8 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.sonar.api.server.ws.WebService;
 import org.sonar.api.utils.System2;
 import org.sonar.db.DbTester;
@@ -31,6 +33,7 @@ import org.sonar.db.ce.CeActivityDto.Status;
 import org.sonar.db.component.ProjectData;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.server.exceptions.ForbiddenException;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -66,6 +69,7 @@ class ProjectsActionIT {
 
   @BeforeEach
   void setUp() {
+    testing.enableAnalytics();
     when(system2.now()).thenReturn(NOW);
     organization = testing.insertOrganization("analytics-org");
     busy = testing.insertProject(organization);
@@ -131,6 +135,28 @@ class ProjectsActionIT {
     TestRequest request = call();
 
     assertThatThrownBy(request::execute).isInstanceOf(ForbiddenException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"false", "TRUE", "yes", ""})
+  void fail_when_analytics_feature_flag_is_not_true(String value) {
+    testing.setAnalyticsFlag(value);
+    TestRequest request = call();
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Analytics is not enabled");
+  }
+
+  @Test
+  void fail_when_analytics_feature_flag_is_not_set() {
+    db.getDbClient().propertiesDao().deleteGlobalProperty(AnalyticsWsSupport.FEATURE_FLAG_PROPERTY, db.getSession());
+    db.commit();
+    TestRequest request = call();
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Analytics is not enabled");
   }
 
   private TestRequest call() {

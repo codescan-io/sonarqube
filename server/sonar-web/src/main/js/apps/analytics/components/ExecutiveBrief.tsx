@@ -26,7 +26,6 @@ import {
   IconCheckCircle,
   IconClock,
   IconSecurityFinding,
-  IconSparkle,
   Text,
 } from '@sonarsource/echoes-react';
 import * as React from 'react';
@@ -39,7 +38,7 @@ import {
   getQualityTrend,
   getSecurityRemediation,
 } from '../../../api/analytics';
-import { getAiValue, getOrganizationHealth } from '../../../api/codescan-analytics';
+import { getOrganizationHealth } from '../../../api/codescan-analytics';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { formatChange, getActivityRequest, getChange } from '../activity';
 import { BriefData, Insight, buildInsights, computeOrganizationHealth, formatDays } from '../brief';
@@ -72,18 +71,16 @@ const TEAMS_SHOWN = 3;
 async function fetchBrief(organization: string, days: number): Promise<BriefData> {
   const request = { organization, ...getActivityRequest(days, new Date()) };
   const optional = <T,>(promise: Promise<T>) => promise.catch(() => undefined);
-  const [trend, current, resolutions, security, activity, ai, health] = await Promise.all([
+  const [trend, current, resolutions, security, activity, health] = await Promise.all([
     getQualityTrend(request),
     optional(fetchCurrentIssues(organization)),
     optional(getIssueResolutions(request)),
     optional(getSecurityRemediation(request)),
     optional(getOrganizationActivity(request)),
-    optional(getAiValue(organization, days)),
     optional(getOrganizationHealth(organization)),
   ]);
   return {
     activity,
-    ai,
     qualityGateChanges: health?.qualityGateChanges,
     resolutions,
     security,
@@ -292,7 +289,6 @@ function Kpis({
     ? share(security.totals.fixedWithinSla, security.totals.fixed)
     : undefined;
   const backlogChange = getChange(last?.remediationEffortMinutes, first?.remediationEffortMinutes);
-  const saved = data.ai?.fixJobs.effortSavedMinutes;
 
   return (
     <div className="sw-grid sw-grid-cols-3 sw-gap-4 sw-mb-6">
@@ -360,7 +356,7 @@ function Kpis({
         {compliance === undefined ? '-' : `${Math.round(compliance)}%`}
       </StatTile>
       <StatTile
-        onClick={open(AnalyticsTab.Value)}
+        onClick={open(AnalyticsTab.Risk)}
         color={MAGNITUDE_COLOR}
         delta={
           backlogChange === undefined
@@ -376,22 +372,6 @@ function Kpis({
         label={translate('analytics.roi.backlog')}
       >
         {last ? formatHours(last.remediationEffortMinutes) : '-'}
-      </StatTile>
-      <StatTile
-        onClick={open(AnalyticsTab.Value)}
-        color={STATUS_COLORS.success}
-        footnote={
-          saved === undefined
-            ? translate('analytics.roi.ai_unavailable')
-            : translateWithParameters(
-                'analytics.roi.ai_footnote',
-                integer(data.ai?.fixJobs.issuesResolved ?? 0),
-              )
-        }
-        icon={<IconSparkle />}
-        label={translate('analytics.roi.ai_saved')}
-      >
-        {saved === undefined ? '-' : formatHours(saved)}
       </StatTile>
     </div>
   );

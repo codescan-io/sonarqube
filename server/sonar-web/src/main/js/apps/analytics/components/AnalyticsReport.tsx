@@ -34,7 +34,6 @@ import ExecutiveBrief from './ExecutiveBrief';
 import GovernanceDashboard, { AdministrationReport, ComplianceReport } from './GovernanceDashboard';
 import QualityDashboard from './QualityDashboard';
 import { ScanSelection } from './ScanComparisonPanel';
-import ValueDashboard from './ValueDashboard';
 
 interface Props {
   /** One tab, every tab, or one of the ready-made reports. */
@@ -69,10 +68,8 @@ export function tabContent(
       return <QualityDashboard organization={organization} period={period} />;
     case AnalyticsTab.Governance:
       return <GovernanceDashboard organization={organization} period={period} scan={scan} />;
-    case AnalyticsTab.Activity:
-      return <ActivityDashboard organization={organization} period={period} />;
     default:
-      return <ValueDashboard organization={organization} period={period} />;
+      return <ActivityDashboard organization={organization} period={period} />;
   }
 }
 

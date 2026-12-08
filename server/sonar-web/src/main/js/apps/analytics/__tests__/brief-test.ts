@@ -100,24 +100,6 @@ const data: BriefData = {
       resolved: 300,
     },
   },
-  ai: {
-    codefixJobs: {},
-    credits: [],
-    days: 30,
-    fixJobs: {
-      effortSavedMinutes: 600,
-      failed: 0,
-      inProgress: 0,
-      issuesResolved: 12,
-      issuesSelected: 12,
-      issuesWithoutKnownEffort: 0,
-      merged: 2,
-      pullRequests: 2,
-      succeeded: 3,
-      total: 3,
-    },
-    totalCredits: 10,
-  },
   qualityGateChanges: [
     { date: 1, projectKey: 'a', projectName: 'Alpha', status: 'Failed' },
     { date: 2, projectKey: 'b', status: 'Red (was Green)' },
@@ -165,7 +147,7 @@ describe('buildInsights', () => {
   it('writes the significant moves of the period, most significant first', () => {
     const insights = buildInsights(data);
 
-    // weights: backlog 100, past SLA 53, time to fix 50, gate failures 50, pass rate 40, vulnerabilities 30, AI 30
+    // weights: backlog 100, past SLA 53, time to fix 50, gate failures 50, pass rate 40, vulnerabilities 30
     expect(insights.map(({ key }) => key)).toEqual([
       'backlog',
       'past_sla',
@@ -181,15 +163,6 @@ describe('buildInsights', () => {
     expect(insights.find(({ key }) => key === 'pass_rate')).toMatchObject({
       tone: 'good',
       text: 'analytics.brief.insight.pass_rate_up.20.80',
-    });
-  });
-
-  it('reports the engineering time AI saved', () => {
-    const insights = buildInsights(data, 20);
-
-    expect(insights.find(({ key }) => key === 'ai')).toMatchObject({
-      tone: 'good',
-      text: 'analytics.brief.insight.ai.12.10 h',
     });
   });
 

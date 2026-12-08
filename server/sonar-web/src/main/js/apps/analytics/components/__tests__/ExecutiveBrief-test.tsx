@@ -18,7 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { screen, within } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import {
   getIssueResolutions,
   getOrganizationActivity,
@@ -28,7 +28,7 @@ import {
   getQualityTrend,
   getSecurityRemediation,
 } from '../../../../api/analytics';
-import { getAiValue, getOrganizationHealth } from '../../../../api/codescan-analytics';
+import { getOrganizationHealth } from '../../../../api/codescan-analytics';
 import { searchProjects } from '../../../../api/components';
 import { renderComponent } from '../../../../helpers/testReactTestingUtils';
 import ExecutiveBrief from '../ExecutiveBrief';
@@ -43,7 +43,6 @@ jest.mock('../../../../api/analytics', () => ({
   getSecurityRemediation: jest.fn(),
 }));
 jest.mock('../../../../api/codescan-analytics', () => ({
-  getAiValue: jest.fn(),
   getOrganizationHealth: jest.fn(),
 }));
 jest.mock('../../../../api/components', () => ({ searchProjects: jest.fn() }));
@@ -127,24 +126,6 @@ beforeEach(() => {
     timeline: [],
     totalProjects: 2,
   } as never);
-  jest.mocked(getAiValue).mockResolvedValue({
-    codefixJobs: {},
-    credits: [],
-    days: 30,
-    fixJobs: {
-      effortSavedMinutes: 1200,
-      failed: 0,
-      inProgress: 0,
-      issuesResolved: 9,
-      issuesSelected: 9,
-      issuesWithoutKnownEffort: 0,
-      merged: 1,
-      pullRequests: 1,
-      succeeded: 2,
-      total: 2,
-    },
-    totalCredits: 4,
-  });
   jest.mocked(getOrganizationHealth).mockResolvedValue({
     lowest: [],
     movers: [],
@@ -200,10 +181,6 @@ it('grades the organization and writes what changed', async () => {
       'analytics.brief.insight.mttr_faster.analytics.brief.days.10.analytics.brief.days.20',
     ),
   ).toBeInTheDocument();
-
-  const ai = within(screen.getByRole('group', { name: 'analytics.roi.ai_saved' }));
-  expect(ai.getByText('20 h')).toBeInTheDocument();
-  expect(ai.getByText('analytics.roi.ai_footnote.9')).toBeInTheDocument();
 });
 
 it('lists where to act and the leading and lagging teams', async () => {
@@ -221,12 +198,10 @@ it('lists where to act and the leading and lagging teams', async () => {
 });
 
 it('still writes the brief when CodeScan services do not answer', async () => {
-  jest.mocked(getAiValue).mockRejectedValue(new Error('not deployed'));
   jest.mocked(getOrganizationHealth).mockRejectedValue(new Error('not deployed'));
   renderComponent(<ExecutiveBrief organization="acme" period={30} />);
 
   expect(await screen.findByText('analytics.brief.insight.past_sla.2.6')).toBeInTheDocument();
-  expect(screen.getByText('analytics.roi.ai_unavailable')).toBeInTheDocument();
   expect(screen.queryByText(/gate_failures/)).not.toBeInTheDocument();
 });
 
@@ -235,5 +210,5 @@ it('loads the period it is given', async () => {
   await screen.findByText('analytics.health.title');
 
   expect(getQualityTrend).toHaveBeenLastCalledWith(expect.objectContaining({ interval: 'week' }));
-  expect(getAiValue).toHaveBeenLastCalledWith('acme', 90);
+  expect(getOrganizationHealth).toHaveBeenLastCalledWith('acme');
 });

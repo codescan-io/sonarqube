@@ -84,6 +84,7 @@ class ProjectIssuesActionIT {
 
   @BeforeEach
   void setUp() {
+    testing.enableAnalytics();
     organization = testing.insertOrganization("analytics-org");
     user = new UserIdDto(Uuids.createFast(), "analytics-admin");
     when(userSession.getUuid()).thenReturn(user.getUuid());

@@ -29,6 +29,8 @@ import org.sonar.db.component.ProjectData;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.user.UserDto;
 
+import static org.sonar.db.property.PropertyTesting.newGlobalPropertyDto;
+
 /** Organizations, projects and CE tasks for the analytics web service tests. */
 class AnalyticsWsTesting {
 
@@ -36,6 +38,17 @@ class AnalyticsWsTesting {
 
   AnalyticsWsTesting(DbTester db) {
     this.db = db;
+  }
+
+  /** Analytics is off until a Super Admin turns its global feature flag on. */
+  void enableAnalytics() {
+    setAnalyticsFlag("true");
+  }
+
+  void setAnalyticsFlag(String value) {
+    db.getDbClient().propertiesDao().saveProperty(db.getSession(),
+      newGlobalPropertyDto().setKey(AnalyticsWsSupport.FEATURE_FLAG_PROPERTY).setValue(value));
+    db.commit();
   }
 
   /** DbTester does not clean the organizations table between tests, so every key gets a unique suffix. */

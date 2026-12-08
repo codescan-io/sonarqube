@@ -23,6 +23,8 @@ import org.sonar.api.server.ws.WebService;
 import org.sonar.db.DbClient;
 import org.sonar.db.DbSession;
 import org.sonar.db.organization.OrganizationDto;
+import org.sonar.db.property.PropertyDto;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 
 import static org.sonar.db.permission.OrganizationPermission.ADMINISTER;
@@ -31,8 +33,14 @@ import static org.sonar.server.exceptions.NotFoundException.checkFoundWithOption
 /**
  * Analytics has the same audience as the organization Administration tab: organization administrators,
  * and root users through {@link UserSession#checkPermission}.
+ *
+ * <p>The whole feature sits behind the global setting {@value #FEATURE_FLAG_PROPERTY}. Global settings can only be
+ * changed by a system administrator, so only a Super Admin can turn it on. It is off unless the value is exactly
+ * {@code true}: while it is off every analytics web service answers 404, for every user, root included.
  */
 public class AnalyticsWsSupport {
+
+  public static final String FEATURE_FLAG_PROPERTY = "codescan.cloud.analytics.enabled";
 
   static final String PARAM_ORGANIZATION = "organization";
 
@@ -53,10 +61,19 @@ public class AnalyticsWsSupport {
 
   OrganizationDto checkCanViewAnalytics(DbSession dbSession, String organizationKey) {
     userSession.checkLoggedIn();
+    if (!isAnalyticsEnabled(dbSession)) {
+      throw new NotFoundException("Analytics is not enabled");
+    }
     OrganizationDto organization = checkFoundWithOptional(
       dbClient.organizationDao().selectByKey(dbSession, organizationKey),
       "No organization with key '%s'", organizationKey);
     userSession.checkPermission(ADMINISTER, organization);
     return organization;
+  }
+
+  /** Read on every request, so turning the flag on or off takes effect at once, with no restart. */
+  private boolean isAnalyticsEnabled(DbSession dbSession) {
+    PropertyDto flag = dbClient.propertiesDao().selectGlobalProperty(dbSession, FEATURE_FLAG_PROPERTY);
+    return flag != null && "true".equals(flag.getValue());
   }
 }

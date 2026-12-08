@@ -499,7 +499,7 @@ public class ProjectMeasuresIndex {
     BoolQueryBuilder query = boolQuery()
       .filter(termQuery(FIELD_ORGANIZATION_UUID, organizationUuid))
       .filter(termQuery(FIELD_QUALIFIER, ComponentQualifiers.PROJECT))
-      .filter(authorizationTypeSupport.createQueryFilter());
+      .filter(authorizationTypeSupport.createQueryFilter(FIELD_ORGANIZATION_UUID));
 
     Map<String, Object> afterKey = null;
     do {

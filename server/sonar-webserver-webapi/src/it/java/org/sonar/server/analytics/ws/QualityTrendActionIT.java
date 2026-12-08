@@ -67,6 +67,7 @@ class QualityTrendActionIT {
 
   @BeforeEach
   void setUp() {
+    testing.enableAnalytics();
     when(system2.now()).thenReturn(NOW);
     organization = testing.insertOrganization("analytics-org");
     alertStatus = db.measures().insertMetric(m -> m.setKey("alert_status").setValueType("LEVEL"));

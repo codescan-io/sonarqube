@@ -72,6 +72,7 @@ class ProjectQualityGatesActionIT {
 
   @BeforeEach
   void setUp() {
+    testing.enableAnalytics();
     organization = testing.insertOrganization("analytics-org");
     when(userSession.getUuid()).thenReturn(USER_UUID);
     when(userSession.getGroups()).thenReturn(List.of());

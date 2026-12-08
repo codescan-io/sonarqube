@@ -45,7 +45,6 @@ jest.mock('../ExecutiveBrief', () => ({ __esModule: true, default: mockTab('brie
 jest.mock('../AnalyticsDashboard', () => ({ __esModule: true, default: mockTab('overview') }));
 jest.mock('../QualityDashboard', () => ({ __esModule: true, default: mockTab('quality') }));
 jest.mock('../ActivityDashboard', () => ({ __esModule: true, default: mockTab('activity') }));
-jest.mock('../ValueDashboard', () => ({ __esModule: true, default: mockTab('value') }));
 jest.mock('../GovernanceDashboard', () => ({
   __esModule: true,
   default: mockTab('governance'),
@@ -98,7 +97,6 @@ it('renders every tab over the report period, in report mode', () => {
   expect(screen.getByText('quality 90 report')).toBeInTheDocument();
   expect(screen.getByText('governance 90 report')).toBeInTheDocument();
   expect(screen.getByText('activity 90 report')).toBeInTheDocument();
-  expect(screen.getByText('value 90 report')).toBeInTheDocument();
   expect(
     screen.getAllByRole('region').map((section) => section.getAttribute('aria-label')),
   ).toEqual([
@@ -107,7 +105,6 @@ it('renders every tab over the report period, in report mode', () => {
     'analytics.tab.quality',
     'analytics.tab.governance',
     'analytics.tab.activity',
-    'analytics.tab.value',
   ]);
 });
 
@@ -171,7 +168,6 @@ it('downloads the PDF once every tab has loaded, then goes back', async () => {
     'quality',
     'governance',
     'activity',
-    'value',
   ]);
   expect(report.pageLabel(2, 9)).toBe('analytics.report.page.2.9');
   expect(onDone).toHaveBeenCalledTimes(1);

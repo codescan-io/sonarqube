@@ -36,6 +36,7 @@ import {
   getTabId,
   getTabPanelId,
 } from '~design-system';
+import NotFound from '../../../app/components/NotFound';
 import handleRequiredAuthorization from '../../../app/utils/handleRequiredAuthorization';
 import { translate } from '../../../helpers/l10n';
 import { Organization } from '../../../types/types';
@@ -43,8 +44,10 @@ import { withOrganizationContext } from '../../organizations/OrganizationContext
 import { REPORT_GROUPS } from '../governance';
 import { ANALYTICS_PERIODS, AnalyticsPeriod, parsePeriod } from '../period';
 import { ANALYTICS_TABS, AnalyticsTab, FULL_REPORT, ReportKind, hasPeriod } from '../report';
+import useAnalyticsEnabled from '../useAnalyticsEnabled';
 import { canViewAnalytics } from '../utils';
 import AnalyticsReport, { tabContent } from './AnalyticsReport';
+import AnalyticsSidebar from './AnalyticsSidebar';
 import ExecutiveBrief from './ExecutiveBrief';
 import GovernanceDashboard from './GovernanceDashboard';
 import { NO_SCAN_SELECTION, ScanSelection } from './ScanComparisonPanel';
@@ -66,6 +69,7 @@ interface Props {
 }
 
 export function AnalyticsApp({ organization }: Readonly<Props>) {
+  const { enabled, loading } = useAnalyticsEnabled();
   const allowed = canViewAnalytics(organization);
   const [searchParams, setSearchParams] = useSearchParams();
   // The tab and the period live in the URL, so a link shows the same page.
@@ -98,11 +102,20 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
   // Kept by the page, so the comparison picked on screen is the one in the PDF.
   const [scan, setScan] = React.useState<ScanSelection>(NO_SCAN_SELECTION);
 
+  // The permission check only counts once the feature is known to be on: with the flag off the page does not exist.
   React.useEffect(() => {
-    if (!allowed) {
+    if (enabled && !allowed) {
       handleRequiredAuthorization();
     }
-  }, [allowed]);
+  }, [enabled, allowed]);
+
+  if (loading) {
+    return null;
+  }
+
+  if (!enabled) {
+    return <NotFound />;
+  }
 
   if (!allowed || !organization) {
     return null;
@@ -115,18 +128,9 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
       <PageContentFontWrapper className="sw-my-4 sw-typo-default">
         <Helmet defer={false} title={translate('analytics.page')} />
         <header className="sw-mb-6 sw-flex sw-items-center sw-justify-between sw-gap-4">
-          <Title className="sw-mb-0"></Title>
+          <Title className="sw-mb-0">{translate('analytics.page')}</Title>
           {report === undefined && (
             <span className="sw-flex sw-items-center sw-gap-4">
-              <ToggleButton
-                onChange={changeTab}
-                options={ANALYTICS_TABS.map((value) => ({
-                  label: translate('analytics.tab', value),
-                  value,
-                }))}
-                role="tablist"
-                value={tab}
-              />
               <DropdownMenu.Root
                 align={DropdownMenuAlign.End}
                 items={
@@ -164,35 +168,47 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
             scan={scan}
           />
         ) : (
-          <div aria-labelledby={getTabId(tab)} id={getTabPanelId(tab)} role="tabpanel">
-            {hasPeriod(tab) && (
-              <div className="sw-flex sw-items-center sw-gap-4 sw-mb-6">
-                <ToggleButton
-                  label={translate('analytics.activity.period')}
-                  onChange={changePeriod}
-                  options={ANALYTICS_PERIODS.map((days) => ({
-                    label: translate('analytics.quality.period', String(days)),
-                    value: days,
-                  }))}
-                  value={period}
+          <div className="sw-flex sw-items-start sw-gap-6">
+            <AnalyticsSidebar onChange={changeTab} tab={tab} />
+            <div
+              aria-labelledby={getTabId(tab)}
+              className="sw-flex-1 sw-min-w-0"
+              id={getTabPanelId(tab)}
+              role="region"
+            >
+              {hasPeriod(tab) && (
+                <div className="sw-flex sw-items-center sw-gap-4 sw-mb-6">
+                  <ToggleButton
+                    label={translate('analytics.activity.period')}
+                    onChange={changePeriod}
+                    options={ANALYTICS_PERIODS.map((days) => ({
+                      label: translate('analytics.quality.period', String(days)),
+                      value: days,
+                    }))}
+                    value={period}
+                  />
+                  {hint && <Text isSubdued>{translate(hint)}</Text>}
+                </div>
+              )}
+              {tab === AnalyticsTab.Summary && (
+                <ExecutiveBrief
+                  onOpen={changeTab}
+                  organization={organization.kee}
+                  period={period}
                 />
-                {hint && <Text isSubdued>{translate(hint)}</Text>}
-              </div>
-            )}
-            {tab === AnalyticsTab.Summary && (
-              <ExecutiveBrief onOpen={changeTab} organization={organization.kee} period={period} />
-            )}
-            {tab === AnalyticsTab.Governance && (
-              <GovernanceDashboard
-                onScanChange={setScan}
-                organization={organization.kee}
-                period={period}
-                scan={scan}
-              />
-            )}
-            {tab !== AnalyticsTab.Summary &&
-              tab !== AnalyticsTab.Governance &&
-              tabContent(tab, organization.kee, period)}
+              )}
+              {tab === AnalyticsTab.Governance && (
+                <GovernanceDashboard
+                  onScanChange={setScan}
+                  organization={organization.kee}
+                  period={period}
+                  scan={scan}
+                />
+              )}
+              {tab !== AnalyticsTab.Summary &&
+                tab !== AnalyticsTab.Governance &&
+                tabContent(tab, organization.kee, period)}
+            </div>
           </div>
         )}
       </PageContentFontWrapper>

@@ -24,7 +24,7 @@ import {
   QualityTrendPoint,
   SecurityRemediation,
 } from '../../api/analytics';
-import { AiValue, OrganizationHealth } from '../../api/codescan-analytics';
+import { OrganizationHealth } from '../../api/codescan-analytics';
 import { translate, translateWithParameters } from '../../helpers/l10n';
 import { getChange, getSuccessRate } from './activity';
 import { Health, computeHealth, share } from './health';
@@ -35,7 +35,6 @@ import { AnalyticsProject, RecencyBucket, getRecencyBucket } from './utils';
 /** Everything the brief is written from. Optional parts are left out when their service does not answer. */
 export interface BriefData {
   activity?: OrganizationActivity;
-  ai?: AiValue;
   qualityGateChanges?: OrganizationHealth['qualityGateChanges'];
   resolutions?: IssueResolutions;
   security?: SecurityRemediation;
@@ -274,20 +273,6 @@ export function buildInsights(data: BriefData, limit = MAX_INSIGHTS): Insight[] 
         ),
       });
     }
-  }
-
-  const ai = data.ai?.fixJobs;
-  if (ai && ai.issuesResolved > 0) {
-    insights.push({
-      key: 'ai',
-      tone: 'good',
-      weight: 30,
-      text: translateWithParameters(
-        'analytics.brief.insight.ai',
-        integer(ai.issuesResolved),
-        formatHours(ai.effortSavedMinutes),
-      ),
-    });
   }
 
   const newlyFailing = (data.qualityGateChanges ?? []).filter(({ status }) => isFailing(status));

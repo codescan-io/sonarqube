@@ -38,7 +38,6 @@ export enum AnalyticsTab {
   Risk = 'quality',
   Governance = 'governance',
   Activity = 'activity',
-  Value = 'value',
 }
 
 export const ANALYTICS_TABS = Object.values(AnalyticsTab);

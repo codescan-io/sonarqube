@@ -21,7 +21,7 @@
 import { get, parseJSON } from '../helpers/request';
 
 /*
- * Organization analytics served by codescanng-services from CodeScan's own data: debt health, AI add-ons and IDE plugins.
+ * Organization analytics served by codescanng-services from CodeScan's own data: debt health and pull requests.
  * The SonarQube-side analytics live in ./analytics.ts.
  */
 
@@ -59,47 +59,11 @@ export interface OrganizationHealth {
   trend: Array<{ projects: number; score?: number; weekStart: number }>;
 }
 
-export interface AiValue {
-  codefixJobs: Record<string, number>;
-  credits: Array<{ addon: string; calls: number; credits: number }>;
-  days: number;
-  fixJobs: {
-    /** Analysis estimate of the time developers would have spent on the issues AI resolved. */
-    effortSavedMinutes: number;
-    failed: number;
-    inProgress: number;
-    issuesResolved: number;
-    issuesSelected: number;
-    /** Resolved issues that are gone, whose effort is estimated from the others. */
-    issuesWithoutKnownEffort: number;
-    merged: number;
-    pullRequests: number;
-    succeeded: number;
-    total: number;
-  };
-  totalCredits: number;
-}
-
-export interface IdeAdoption {
-  activeUsers: number;
-  byIde: Array<{ ideType: string; lines: number; sessions: number; users: number }>;
-  days: number;
-  members: number;
-}
-
 export function getOrganizationHealth(
   organizationKey: string,
   weeks = 12,
 ): Promise<OrganizationHealth> {
   return get(`${BASE}/health`, { organizationKey, weeks }).then(parseJSON);
-}
-
-export function getAiValue(organizationKey: string, days = 90): Promise<AiValue> {
-  return get(`${BASE}/ai-value`, { organizationKey, days }).then(parseJSON);
-}
-
-export function getIdeAdoption(organizationKey: string, days = 30): Promise<IdeAdoption> {
-  return get(`${BASE}/ide-adoption`, { organizationKey, days }).then(parseJSON);
 }
 
 export interface PullRequestTypeStats {

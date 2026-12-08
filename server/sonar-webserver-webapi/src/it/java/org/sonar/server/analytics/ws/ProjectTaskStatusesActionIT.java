@@ -60,6 +60,7 @@ class ProjectTaskStatusesActionIT {
 
   @BeforeEach
   void setUp() {
+    testing.enableAnalytics();
     organization = testing.insertOrganization("analytics-org");
   }
 
