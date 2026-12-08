@@ -66,6 +66,7 @@ public class CorePropertyDefinitions {
   public static final String TRIAL_MULESOFT_ENABLED = "sonar.organizations.trial.mulesoft";
   public static final String TRIAL_AUDIT_ENABLED = "sonar.organizations.trial.audit";
   public static final String TRIAL_NCINO_ENABLED = "sonar.organizations.trial.ncino";
+  public static final String TRIAL_CRYPTO_READINESS_ENABLED = "sonar.organizations.trial.cryptoreadiness";
   public static final String TRIAL_MAX_DAYS = "sonar.organizations.trial.maxDays";
   public static final String TRIAL_MAX_USERS = "sonar.organizations.trial.maxUsers";
 
@@ -292,6 +293,13 @@ public class CorePropertyDefinitions {
                     .build(),
             PropertyDefinition.builder(TRIAL_NCINO_ENABLED)
                     .name("Enable Ncino for Trial Orgs")
+                    .defaultValue(Boolean.toString(false))
+                    .category(CATEGORY_ORGANIZATIONS)
+                    .subCategory(SUBCATEGORY_TRIAL_ORGANIZATIONS)
+                    .type(BOOLEAN)
+                    .build(),
+            PropertyDefinition.builder(TRIAL_CRYPTO_READINESS_ENABLED)
+                    .name("Crypto Readiness trial")
                     .defaultValue(Boolean.toString(false))
                     .category(CATEGORY_ORGANIZATIONS)
                     .subCategory(SUBCATEGORY_TRIAL_ORGANIZATIONS)

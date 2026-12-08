@@ -21,6 +21,7 @@ package org.sonar.core.config;
 
 import java.util.List;
 import org.junit.Test;
+import org.sonar.api.PropertyType;
 import org.sonar.api.config.PropertyDefinition;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,7 +31,7 @@ public class CorePropertyDefinitionsTest {
   @Test
   public void all() {
     List<PropertyDefinition> defs = CorePropertyDefinitions.all();
-    assertThat(defs).hasSize(59);
+    assertThat(defs).hasSize(66);
   }
 
   @Test
@@ -40,5 +41,25 @@ public class CorePropertyDefinitionsTest {
     assertThat(defs.stream()
       .filter(def -> def.key().equals(ScannerProperties.BRANCH_NAME))
       .findFirst()).isPresent();
+  }
+
+  @Test
+  public void crypto_readiness_trial_flag_is_defined_like_the_ncino_trial_flag() {
+    PropertyDefinition ncino = definitionOf(CorePropertyDefinitions.TRIAL_NCINO_ENABLED);
+    PropertyDefinition cryptoReadiness = definitionOf("sonar.organizations.trial.cryptoreadiness");
+
+    assertThat(CorePropertyDefinitions.TRIAL_CRYPTO_READINESS_ENABLED).isEqualTo(cryptoReadiness.key());
+    assertThat(cryptoReadiness.name()).isEqualTo("Crypto Readiness trial");
+    assertThat(cryptoReadiness.type()).isEqualTo(PropertyType.BOOLEAN);
+    assertThat(cryptoReadiness.defaultValue()).isEqualTo("false");
+    assertThat(cryptoReadiness.category()).isEqualTo(ncino.category());
+    assertThat(cryptoReadiness.subCategory()).isEqualTo(ncino.subCategory());
+  }
+
+  private static PropertyDefinition definitionOf(String key) {
+    return CorePropertyDefinitions.all().stream()
+      .filter(def -> def.key().equals(key))
+      .findFirst()
+      .orElseThrow(() -> new AssertionError("No property definition with key " + key));
   }
 }

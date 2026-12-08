@@ -68,7 +68,7 @@ public class RuleImpl implements Rule {
     this.name = dto.getName();
     this.language = dto.getLanguage();
     this.status = dto.getStatus();
-    this.systemTags = dto.getSystemTags();
+    this.systemTags = Set.copyOf(dto.getSystemTags());
     this.tags = union(dto.getSystemTags(), dto.getTags());
     this.remediationFunction = effectiveRemediationFunction(dto);
     this.type = RuleType.valueOfNullable(dto.getType());
