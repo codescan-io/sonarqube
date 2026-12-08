@@ -264,6 +264,16 @@ public class QualityProfileDao implements Dao {
     return mapper(dbSession).selectProjectAssociations(organization != null ? organization.getUuid() : null, profile.getKee(), nameQuery);
   }
 
+  /**
+   * Projects of the organization bound to no profile of the language of {@code defaultProfile}, so that
+   * {@code defaultProfile} applies to them. They are returned as associated to {@code defaultProfile}.
+   */
+  public List<ProjectQprofileAssociationDto> selectProjectsUsingDefaultProfileImplicitly(DbSession dbSession, OrganizationDto organization,
+    QProfileDto defaultProfile, @Nullable String query) {
+    String nameQuery = sqlQueryString(query);
+    return mapper(dbSession).selectProjectsUsingDefaultProfileImplicitly(organization.getUuid(), defaultProfile.getKee(), defaultProfile.getLanguage(), nameQuery);
+  }
+
   public List<ProjectQProfileLanguageAssociationDto> selectAllProjectAssociations(DbSession dbSession) {
     return mapper(dbSession).selectAllProjectAssociations();
   }
