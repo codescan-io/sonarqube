@@ -25,6 +25,7 @@ import com.tngtech.java.junit.dataprovider.DataProvider;
 import com.tngtech.java.junit.dataprovider.DataProviderRunner;
 import com.tngtech.java.junit.dataprovider.UseDataProvider;
 import java.util.Optional;
+import java.util.Set;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.Before;
 import org.junit.Test;
@@ -41,6 +42,7 @@ import org.sonar.db.DbTester;
 import org.sonar.db.rule.DeprecatedRuleKeyDto;
 import org.sonar.db.rule.RuleDao;
 import org.sonar.db.rule.RuleDto;
+import org.sonar.db.rule.RuleTags;
 import org.sonar.scanner.protocol.Constants;
 import org.sonar.scanner.protocol.output.ScannerReport;
 import org.sonar.server.rule.index.RuleIndexer;
@@ -272,6 +274,30 @@ public class RuleRepositoryImplTest {
     RuleDao ruleDao = dbClient.ruleDao();
     Optional<RuleDto> ruleDefinitionDto = ruleDao.selectByKey(dbClient.openSession(false), ruleKey);
     assertThat(ruleDefinitionDto).isNotPresent();
+  }
+
+  @Test
+  public void getSystemTags_has_the_system_tags_stored_in_DB_but_not_the_tags_of_the_organization() {
+    RuleDto systemTaggedRule = db.rules().insert(RuleKey.of("xoo", "system-tagged"), r -> r.setSystemTags(Set.of(RuleTags.PQC_INVENTORY)));
+    RuleDto orgTaggedRule = db.rules().insert(RuleKey.of("xoo", "org-tagged"),
+      r -> r.setOrganizationUuid(ORGANIZATION_UUID).setSystemTags(Set.of()).setTags(Set.of(RuleTags.PQC_INVENTORY)));
+    underTest = new RuleRepositoryImpl(adHocRuleCreator, db.getDbClient(), analysisMetadataHolder);
+
+    Rule systemTagged = underTest.getByKey(systemTaggedRule.getKey());
+    Rule orgTagged = underTest.getByKey(orgTaggedRule.getKey());
+
+    assertThat(systemTagged.getSystemTags()).containsOnly(RuleTags.PQC_INVENTORY);
+    assertThat(orgTagged.getSystemTags()).isEmpty();
+    assertThat(orgTagged.getTags()).containsOnly(RuleTags.PQC_INVENTORY);
+  }
+
+  @Test
+  public void externally_defined_Rules_have_no_system_tags() {
+    RuleKey ruleKey = RuleKey.of("external_eslint", "no-cond-assign");
+
+    underTest.addOrUpdateAddHocRuleIfNeeded(ruleKey, () -> new NewAdHocRule(ScannerReport.ExternalIssue.newBuilder().setEngineId("eslint").setRuleId("no-cond-assign").build()));
+
+    assertThat(underTest.getByKey(ruleKey).getSystemTags()).isEmpty();
   }
 
   @Test
