@@ -43,6 +43,7 @@ public class DumbRule implements Rule {
   private RuleStatus status = RuleStatus.READY;
   private RuleType type = RuleType.CODE_SMELL;
   private Set<String> tags = new HashSet<>();
+  private Set<String> systemTags = new HashSet<>();
   private DebtRemediationFunction function;
   private String pluginKey;
   private boolean isExternal;
@@ -87,6 +88,11 @@ public class DumbRule implements Rule {
   @Override
   public Set<String> getTags() {
     return requireNonNull(tags);
+  }
+
+  @Override
+  public Set<String> getSystemTags() {
+    return requireNonNull(systemTags);
   }
 
   @Override
@@ -167,6 +173,11 @@ public class DumbRule implements Rule {
 
   public DumbRule setTags(Set<String> tags) {
     this.tags = tags;
+    return this;
+  }
+
+  public DumbRule setSystemTags(Set<String> systemTags) {
+    this.systemTags = systemTags;
     return this;
   }
 

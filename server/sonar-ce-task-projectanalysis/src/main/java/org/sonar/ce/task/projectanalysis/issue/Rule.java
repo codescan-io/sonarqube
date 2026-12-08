@@ -57,6 +57,11 @@ public interface Rule {
    */
   Set<String> getTags();
 
+  /**
+   * Only the tags the rule is shipped with, never the tags an organization added.
+   */
+  Set<String> getSystemTags();
+
   @CheckForNull
   DebtRemediationFunction getRemediationFunction();
 

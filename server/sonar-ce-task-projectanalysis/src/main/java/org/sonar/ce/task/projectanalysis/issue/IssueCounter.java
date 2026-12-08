@@ -37,6 +37,7 @@ import org.sonar.ce.task.projectanalysis.metric.Metric;
 import org.sonar.ce.task.projectanalysis.metric.MetricRepository;
 import org.sonar.core.issue.DefaultIssue;
 import org.sonar.core.metric.SoftwareQualitiesMetrics;
+import org.sonar.db.rule.RuleTags;
 import org.sonar.server.measure.ImpactMeasureBuilder;
 
 import static org.sonar.api.issue.Issue.STATUS_CONFIRMED;
@@ -163,14 +164,17 @@ public class IssueCounter extends IssueVisitor {
   private final MetricRepository metricRepository;
   private final MeasureRepository measureRepository;
   private final NewIssueClassifier newIssueClassifier;
+  private final RuleRepository ruleRepository;
   private final Map<String, Counters> countersByComponentUuid = new HashMap<>();
 
   private Counters currentCounters;
 
-  public IssueCounter(MetricRepository metricRepository, MeasureRepository measureRepository, NewIssueClassifier newIssueClassifier) {
+  public IssueCounter(MetricRepository metricRepository, MeasureRepository measureRepository, NewIssueClassifier newIssueClassifier,
+    RuleRepository ruleRepository) {
     this.metricRepository = metricRepository;
     this.measureRepository = measureRepository;
     this.newIssueClassifier = newIssueClassifier;
+    this.ruleRepository = ruleRepository;
   }
 
   @Override
@@ -187,10 +191,23 @@ public class IssueCounter extends IssueVisitor {
 
   @Override
   public void onIssue(Component component, DefaultIssue issue) {
+    if (isOfInventoryRule(issue)) {
+      return;
+    }
     currentCounters.add(issue);
     if (newIssueClassifier.isNew(component, issue)) {
       currentCounters.addOnPeriod(issue);
     }
+  }
+
+  /**
+   * Issues of an inventory rule are left out of every count here, like the group statements of IssueMapper do when
+   * measures are recomputed. A rule the repository does not know is counted.
+   */
+  private boolean isOfInventoryRule(DefaultIssue issue) {
+    return ruleRepository.findByKey(issue.ruleKey())
+      .map(rule -> rule.getSystemTags().contains(RuleTags.PQC_INVENTORY))
+      .orElse(false);
   }
 
   @Override

@@ -50,6 +50,7 @@ public class RuleImpl implements Rule {
   private final String language;
   private final RuleStatus status;
   private final Set<String> tags;
+  private final Set<String> systemTags;
   private final DebtRemediationFunction remediationFunction;
   private final RuleType type;
   private final String pluginKey;
@@ -67,6 +68,7 @@ public class RuleImpl implements Rule {
     this.name = dto.getName();
     this.language = dto.getLanguage();
     this.status = dto.getStatus();
+    this.systemTags = dto.getSystemTags();
     this.tags = union(dto.getSystemTags(), dto.getTags());
     this.remediationFunction = effectiveRemediationFunction(dto);
     this.type = RuleType.valueOfNullable(dto.getType());
@@ -116,6 +118,11 @@ public class RuleImpl implements Rule {
   @Override
   public Set<String> getTags() {
     return tags;
+  }
+
+  @Override
+  public Set<String> getSystemTags() {
+    return systemTags;
   }
 
   @Override

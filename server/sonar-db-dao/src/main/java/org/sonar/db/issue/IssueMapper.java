@@ -117,24 +117,29 @@ public interface IssueMapper {
 
   List<String> selectBranchUuidsForRuleUuids(@Param("ruleUuids") Collection<String> ruleUuids);
 
-  Collection<IssueGroupDto> selectIssueGroupsByComponent(@Param("component") ComponentDto component, @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate);
+  /**
+   * The six group statements below leave out the issues of a rule that has {@code inventoryRuleTag} as a system tag.
+   */
+  Collection<IssueGroupDto> selectIssueGroupsByComponent(@Param("component") ComponentDto component,
+    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate, @Param("inventoryRuleTag") String inventoryRuleTag);
 
-  Collection<IssueImpactGroupDto> selectIssueImpactGroupsByComponent(@Param("component") ComponentDto component, @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate);
+  Collection<IssueImpactGroupDto> selectIssueImpactGroupsByComponent(@Param("component") ComponentDto component,
+    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate, @Param("inventoryRuleTag") String inventoryRuleTag);
 
   Collection<IssueImpactSeverityGroupDto> selectIssueImpactSeverityGroupsByComponent(@Param("component") ComponentDto component,
-    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate);
+    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate, @Param("inventoryRuleTag") String inventoryRuleTag);
 
   /** As the three statements above, for several components at once; each row carries its component uuid. */
   List<IssueGroupDto> selectIssueGroupsByComponentUuids(@Param("componentUuids") Collection<String> componentUuids,
-    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate);
+    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate, @Param("inventoryRuleTag") String inventoryRuleTag);
 
   List<IssueImpactGroupDto> selectIssueImpactGroupsByComponentUuids(
     @Param("componentUuids") Collection<String> componentUuids,
-    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate);
+    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate, @Param("inventoryRuleTag") String inventoryRuleTag);
 
   List<IssueImpactSeverityGroupDto> selectIssueImpactSeverityGroupsByComponentUuids(
     @Param("componentUuids") Collection<String> componentUuids,
-    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate);
+    @Param("leakPeriodBeginningDate") long leakPeriodBeginningDate, @Param("inventoryRuleTag") String inventoryRuleTag);
 
   List<IssueDto> selectByBranch(@Param("keys") Set<String> keys, @Nullable @Param("changedSince") Long changedSince);
 

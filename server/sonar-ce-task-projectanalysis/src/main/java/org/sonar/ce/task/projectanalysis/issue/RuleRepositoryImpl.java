@@ -207,6 +207,11 @@ public class RuleRepositoryImpl implements RuleRepository {
       return Collections.emptySet();
     }
 
+    @Override
+    public Set<String> getSystemTags() {
+      return Collections.emptySet();
+    }
+
     @CheckForNull
     @Override
     public DebtRemediationFunction getRemediationFunction() {

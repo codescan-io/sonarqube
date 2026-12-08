@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.sonar.api.issue.impact.Severity;
 import org.sonar.api.issue.impact.SoftwareQuality;
+import org.sonar.api.rule.RuleKey;
 import org.sonar.api.rules.RuleType;
 import org.sonar.ce.task.projectanalysis.batch.BatchReportReaderRule;
 import org.sonar.ce.task.projectanalysis.component.Component;
@@ -41,6 +42,7 @@ import org.sonar.ce.task.projectanalysis.measure.MeasureRepositoryRule;
 import org.sonar.ce.task.projectanalysis.measure.ValueType;
 import org.sonar.ce.task.projectanalysis.metric.MetricRepositoryRule;
 import org.sonar.core.issue.DefaultIssue;
+import org.sonar.db.rule.RuleTags;
 import org.sonar.db.rule.RuleTesting;
 import org.sonar.server.measure.ImpactMeasureBuilder;
 
@@ -167,6 +169,8 @@ import static org.sonar.test.JsonAssert.assertJson;
 
 class IssueCounterTest {
 
+  private static final RuleKey INVENTORY_RULE = RuleKey.of("xoo", "inventory");
+  private static final RuleKey USER_TAGGED_RULE = RuleKey.of("xoo", "user-tagged");
   private static final Component FILE1 = builder(Component.Type.FILE, 1).build();
   private static final Component FILE2 = builder(Component.Type.FILE, 2).build();
   private static final Component FILE3 = builder(Component.Type.FILE, 3).build();
@@ -233,7 +237,10 @@ class IssueCounterTest {
   @RegisterExtension
   private final MeasureRepositoryRule measureRepository = MeasureRepositoryRule.create(treeRootHolder, metricRepository);
   private final NewIssueClassifier newIssueClassifier = mock(NewIssueClassifier.class);
-  private final IssueCounter underTest = new IssueCounter(metricRepository, measureRepository, newIssueClassifier);
+
+  @RegisterExtension
+  private final RuleRepositoryRule ruleRepository = new RuleRepositoryRule();
+  private final IssueCounter underTest = new IssueCounter(metricRepository, measureRepository, newIssueClassifier, ruleRepository);
   private static int issueCounter;
 
   @Test
@@ -686,6 +693,100 @@ class IssueCounterTest {
       entry(NEW_VULNERABILITIES_KEY, 0));
   }
 
+  @Test
+  void issues_of_a_rule_with_the_inventory_system_tag_are_not_counted() {
+    when(newIssueClassifier.isEnabled()).thenReturn(true);
+    ruleRepository.add(RuleTesting.XOO_X1);
+    ruleRepository.add(INVENTORY_RULE).setSystemTags(Set.of(RuleTags.PQC_INVENTORY));
+    ruleRepository.add(USER_TAGGED_RULE).setTags(Set.of(RuleTags.PQC_INVENTORY));
+
+    underTest.beforeComponent(FILE1);
+    // counted: a normal rule, a rule that only has the same value as a user tag, a rule the repository does not know
+    underTest.onIssue(FILE1, newMaintainabilityIssue(RuleTesting.XOO_X1, null, STATUS_OPEN, MAJOR));
+    underTest.onIssue(FILE1, newMaintainabilityIssue(USER_TAGGED_RULE, null, STATUS_OPEN, MAJOR));
+    underTest.onIssue(FILE1, newMaintainabilityIssue(RuleKey.of("xoo", "unknown"), null, STATUS_OPEN, MAJOR));
+    // not counted, whatever the status
+    underTest.onIssue(FILE1, newMaintainabilityIssue(INVENTORY_RULE, null, STATUS_OPEN, CRITICAL));
+    underTest.onIssue(FILE1, newMaintainabilityIssue(INVENTORY_RULE, null, STATUS_CONFIRMED, CRITICAL));
+    underTest.onIssue(FILE1, newMaintainabilityIssue(INVENTORY_RULE, RESOLUTION_FALSE_POSITIVE, STATUS_RESOLVED, CRITICAL));
+    underTest.onIssue(FILE1, newMaintainabilityIssue(INVENTORY_RULE, RESOLUTION_WONT_FIX, STATUS_RESOLVED, CRITICAL));
+    underTest.afterComponent(FILE1);
+
+    underTest.beforeComponent(PROJECT);
+    underTest.afterComponent(PROJECT);
+
+    for (Component component : List.of(FILE1, PROJECT)) {
+      assertIntValue(component,
+        entry(VIOLATIONS_KEY, 3),
+        entry(NEW_VIOLATIONS_KEY, 3),
+        entry(OPEN_ISSUES_KEY, 3),
+        entry(CONFIRMED_ISSUES_KEY, 0),
+        entry(FALSE_POSITIVE_ISSUES_KEY, 0),
+        entry(ACCEPTED_ISSUES_KEY, 0),
+        entry(NEW_ACCEPTED_ISSUES_KEY, 0),
+        entry(MAJOR_VIOLATIONS_KEY, 3),
+        entry(NEW_MAJOR_VIOLATIONS_KEY, 3),
+        entry(CRITICAL_VIOLATIONS_KEY, 0),
+        entry(NEW_CRITICAL_VIOLATIONS_KEY, 0),
+        entry(CODE_SMELLS_KEY, 3),
+        entry(NEW_CODE_SMELLS_KEY, 3),
+        entry(SOFTWARE_QUALITY_MAINTAINABILITY_ISSUES_KEY, 3),
+        entry(NEW_SOFTWARE_QUALITY_MAINTAINABILITY_ISSUES_KEY, 3),
+        entry(SOFTWARE_QUALITY_HIGH_ISSUES_KEY, 3),
+        entry(NEW_SOFTWARE_QUALITY_HIGH_ISSUES_KEY, 3));
+    }
+  }
+
+  @Test
+  void inventory_rule_issues_are_left_out_of_the_impact_counts() {
+    when(newIssueClassifier.isEnabled()).thenReturn(true);
+    ruleRepository.add(INVENTORY_RULE).setSystemTags(Set.of(RuleTags.PQC_INVENTORY));
+
+    underTest.beforeComponent(FILE1);
+    underTest.onIssue(FILE1, createNewIssue(null, STATUS_OPEN, MAINTAINABILITY, HIGH));
+    underTest.onIssue(FILE1, createNewIssue(null, STATUS_OPEN, MAINTAINABILITY, INFO).setRuleKey(INVENTORY_RULE));
+    underTest.onIssue(FILE1, createIssue(null, STATUS_OPEN, MAINTAINABILITY, INFO).setRuleKey(INVENTORY_RULE));
+    underTest.afterComponent(FILE1);
+
+    underTest.beforeComponent(PROJECT);
+    underTest.afterComponent(PROJECT);
+
+    Set<Map.Entry<String, Measure>> entries = measureRepository.getRawMeasures(FILE1).entrySet();
+    assertOverallSoftwareQualityMeasures(MAINTAINABILITY, getImpactMeasure(1, 1, 0, 0, 0, 0), entries);
+    assertNewSoftwareQualityMeasures(MAINTAINABILITY, getImpactMeasure(1, 1, 0, 0, 0, 0), entries);
+    assertIntValue(FILE1,
+      entry(SOFTWARE_QUALITY_HIGH_ISSUES_KEY, 1),
+      entry(SOFTWARE_QUALITY_INFO_ISSUES_KEY, 0),
+      entry(NEW_SOFTWARE_QUALITY_HIGH_ISSUES_KEY, 1),
+      entry(NEW_SOFTWARE_QUALITY_INFO_ISSUES_KEY, 0));
+  }
+
+  @Test
+  void a_rule_the_repository_does_not_know_is_counted() {
+    underTest.beforeComponent(FILE1);
+    underTest.onIssue(FILE1, createIssue(null, STATUS_OPEN, MAJOR).setRuleKey(RuleKey.of("xoo", "unknown")));
+    underTest.afterComponent(FILE1);
+
+    underTest.beforeComponent(PROJECT);
+    underTest.afterComponent(PROJECT);
+
+    assertMeasures(PROJECT, entry(VIOLATIONS_KEY, 1));
+  }
+
+  @Test
+  void hotspots_are_still_not_counted_when_their_rule_has_no_inventory_tag() {
+    ruleRepository.add(RuleTesting.XOO_X1);
+
+    underTest.beforeComponent(FILE1);
+    underTest.onIssue(FILE1, createSecurityHotspot());
+    underTest.afterComponent(FILE1);
+
+    underTest.beforeComponent(PROJECT);
+    underTest.afterComponent(PROJECT);
+
+    assertMeasures(PROJECT, entry(VIOLATIONS_KEY, 0), entry(SECURITY_HOTSPOTS_KEY, 1));
+  }
+
   @SafeVarargs
   private void assertIntValue(Component componentRef, MapEntry<String, Integer>... entries) {
     assertThat(measureRepository.getRawMeasures(componentRef).entrySet()
@@ -703,6 +804,10 @@ class IssueCounterTest {
 
     assertThat(measureRepository.getRawMeasures(componentRef).entrySet().stream().map(e -> entryOf(e.getKey(), e.getValue())))
       .containsAll(expected);
+  }
+
+  private DefaultIssue newMaintainabilityIssue(RuleKey rule, @Nullable String resolution, String status, String severity) {
+    return createNewIssue(resolution, status, MAINTAINABILITY, HIGH).setRuleKey(rule).setSeverity(severity);
   }
 
   private DefaultIssue createNewIssue(@Nullable String resolution, String status, String severity) {

@@ -741,6 +741,15 @@
       and i.status &lt;&gt; 'CLOSED'
   </select>
 
+  <sql id="excludeInventoryRuleIssues">
+    and not exists (
+      select 1 from rule_tags rt
+      where rt.rule_uuid = i.rule_uuid
+      and rt.value = #{inventoryRuleTag,jdbcType=VARCHAR}
+      and rt.is_system_tag = ${_true}
+    )
+  </sql>
+
   <select id="selectIssueGroupsByComponent" resultType="org.sonar.db.issue.IssueGroupDto" parameterType="map">
     select
       i.issue_type as ruleType,
@@ -761,6 +770,7 @@
     </if>
     where i.status &lt;&gt; 'CLOSED'
     and i.component_uuid = #{component.uuid,jdbcType=VARCHAR}
+    <include refid="excludeInventoryRuleIssues"/>
     group by i.issue_type, i.severity, i.resolution, i.status, inLeak
   </select>
 
@@ -802,6 +812,7 @@
       </if>
       where i.status &lt;&gt; 'CLOSED'
       and i.component_uuid = #{component.uuid,jdbcType=VARCHAR}
+      <include refid="excludeInventoryRuleIssues"/>
     ) i2
     group by i2.issue_type, i2.severity, i2.resolution, i2.status, i2.inLeak
   </sql>
@@ -837,6 +848,7 @@
           where i.status &lt;&gt; 'CLOSED'
           and (i.resolution is null or i.resolution = 'WONTFIX')
           and i.component_uuid = #{component.uuid,jdbcType=VARCHAR}
+          <include refid="excludeInventoryRuleIssues"/>
       ) i2
     group by i2.status, i2.resolution, i2.software_quality, i2.severity, i2.inLeak
   </select>
@@ -870,6 +882,7 @@
           where i.status &lt;&gt; 'CLOSED'
           and (i.resolution is null or i.resolution = 'WONTFIX')
           and i.component_uuid = #{component.uuid,jdbcType=VARCHAR}
+          <include refid="excludeInventoryRuleIssues"/>
       ) i2
     group by i2.status, i2.resolution, i2.severity, i2.inLeak
   </select>
@@ -898,6 +911,7 @@
     <foreach collection="componentUuids" open="(" close=")" item="componentUuid" separator=",">
       #{componentUuid,jdbcType=VARCHAR}
     </foreach>
+    <include refid="excludeInventoryRuleIssues"/>
     group by i.component_uuid, i.issue_type, i.severity, i.resolution, i.status, inLeak
   </select>
 
@@ -944,6 +958,7 @@
     <foreach collection="componentUuids" open="(" close=")" item="componentUuid" separator=",">
       #{componentUuid,jdbcType=VARCHAR}
     </foreach>
+    <include refid="excludeInventoryRuleIssues"/>
     ) i2
     group by i2.component_uuid, i2.issue_type, i2.severity, i2.resolution, i2.status, i2.inLeak
   </sql>
@@ -984,6 +999,7 @@
     <foreach collection="componentUuids" open="(" close=")" item="componentUuid" separator=",">
       #{componentUuid,jdbcType=VARCHAR}
     </foreach>
+    <include refid="excludeInventoryRuleIssues"/>
       ) i2
     group by i2.component_uuid, i2.status, i2.resolution, i2.software_quality, i2.severity, i2.inLeak
   </select>
@@ -1022,6 +1038,7 @@
     <foreach collection="componentUuids" open="(" close=")" item="componentUuid" separator=",">
       #{componentUuid,jdbcType=VARCHAR}
     </foreach>
+    <include refid="excludeInventoryRuleIssues"/>
       ) i2
     group by i2.component_uuid, i2.status, i2.resolution, i2.severity, i2.inLeak
   </select>

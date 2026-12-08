@@ -36,6 +36,7 @@ import org.sonar.db.DbSession;
 import org.sonar.db.Pagination;
 import org.sonar.db.RowNotFoundException;
 import org.sonar.db.component.ComponentDto;
+import org.sonar.db.rule.RuleTags;
 
 import static java.util.stream.Collectors.groupingBy;
 import static org.sonar.db.DatabaseUtils.PARTITION_SIZE_FOR_ORACLE;
@@ -130,16 +131,17 @@ public class IssueDao implements Dao {
   }
 
   public Collection<IssueGroupDto> selectIssueGroupsByComponent(DbSession dbSession, ComponentDto component, long leakPeriodBeginningDate) {
-    return mapper(dbSession).selectIssueGroupsByComponent(component, leakPeriodBeginningDate);
+    return mapper(dbSession).selectIssueGroupsByComponent(component, leakPeriodBeginningDate, RuleTags.PQC_INVENTORY);
   }
 
   public Collection<IssueImpactGroupDto> selectIssueImpactGroupsByComponent(DbSession dbSession, ComponentDto component, long leakPeriodBeginningDate) {
-    return mapper(dbSession).selectIssueImpactGroupsByComponent(component, leakPeriodBeginningDate);
+    return mapper(dbSession).selectIssueImpactGroupsByComponent(component, leakPeriodBeginningDate, RuleTags.PQC_INVENTORY);
   }
 
   public Collection<IssueImpactSeverityGroupDto> selectIssueImpactSeverityGroupsByComponent(DbSession dbSession, ComponentDto component,
     long leakPeriodBeginningDate) {
-    return mapper(dbSession).selectIssueImpactSeverityGroupsByComponent(component, leakPeriodBeginningDate);
+    return mapper(dbSession).selectIssueImpactSeverityGroupsByComponent(component, leakPeriodBeginningDate,
+      RuleTags.PQC_INVENTORY);
   }
 
   /**
@@ -149,7 +151,8 @@ public class IssueDao implements Dao {
   public Map<String, List<IssueGroupDto>> selectIssueGroupsByComponentUuids(DbSession dbSession,
     Collection<String> componentUuids, long leakPeriodBeginningDate) {
     return executeLargeInputs(componentUuids,
-      partition -> mapper(dbSession).selectIssueGroupsByComponentUuids(partition, leakPeriodBeginningDate))
+      partition -> mapper(dbSession).selectIssueGroupsByComponentUuids(partition, leakPeriodBeginningDate,
+        RuleTags.PQC_INVENTORY))
       .stream().collect(groupingBy(IssueGroupDto::getComponentUuid));
   }
 
@@ -160,7 +163,8 @@ public class IssueDao implements Dao {
   public Map<String, List<IssueImpactGroupDto>> selectIssueImpactGroupsByComponentUuids(DbSession dbSession,
     Collection<String> componentUuids, long leakPeriodBeginningDate) {
     return executeLargeInputs(componentUuids,
-      partition -> mapper(dbSession).selectIssueImpactGroupsByComponentUuids(partition, leakPeriodBeginningDate),
+      partition -> mapper(dbSession).selectIssueImpactGroupsByComponentUuids(partition, leakPeriodBeginningDate,
+        RuleTags.PQC_INVENTORY),
       size -> Math.min(size, IMPACT_GROUPS_PARTITION_SIZE))
       .stream().collect(groupingBy(IssueImpactGroupDto::getComponentUuid));
   }
@@ -173,7 +177,7 @@ public class IssueDao implements Dao {
     DbSession dbSession, Collection<String> componentUuids, long leakPeriodBeginningDate) {
     return executeLargeInputs(componentUuids,
       partition -> mapper(dbSession).selectIssueImpactSeverityGroupsByComponentUuids(partition,
-        leakPeriodBeginningDate),
+        leakPeriodBeginningDate, RuleTags.PQC_INVENTORY),
       size -> Math.min(size, IMPACT_GROUPS_PARTITION_SIZE))
       .stream().collect(groupingBy(IssueImpactSeverityGroupDto::getComponentUuid));
   }
