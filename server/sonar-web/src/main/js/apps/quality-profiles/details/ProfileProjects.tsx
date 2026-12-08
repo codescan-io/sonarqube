@@ -121,7 +121,7 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
     const { query } = this.state;
     return {
       key: this.props.profile.key,
-      includeDefaultAssociations: true,
+      includeDefaultAssociations: this.props.profile.isDefault ? true : undefined,
       q: query !== '' ? query : undefined,
     };
   }
@@ -216,20 +216,18 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
               {translate('quality_profiles.change_projects')}
             </Button>
           )}
-          {profile.isDefault && (
-            <div className="sw-ml-auto">
-              <Tooltip content={translate('projects.search')}>
-                <InputSearch
-                  loading={this.state.loading}
-                  minLength={MIN_SEARCH_QUERY_LENGTH}
-                  onChange={this.handleQueryChange}
-                  placeholder={translate('search.search_for_projects')}
-                  searchInputAriaLabel={translate('search_verb')}
-                  value={this.state.query}
-                />
-              </Tooltip>
-            </div>
-          )}
+          <div className="sw-ml-auto">
+            <Tooltip content={translate('projects.search')}>
+              <InputSearch
+                loading={this.state.loading}
+                minLength={MIN_SEARCH_QUERY_LENGTH}
+                onChange={this.handleQueryChange}
+                placeholder={translate('search.search_for_projects')}
+                searchInputAriaLabel={translate('search_verb')}
+                value={this.state.query}
+              />
+            </Tooltip>
+          </div>
         </div>
 
         {profile.isDefault && this.renderDefault()}
