@@ -20,13 +20,17 @@
 
 import { Button, Link, Spinner } from '@sonarsource/echoes-react';
 import * as React from 'react';
-import { Badge, ContentCell, SubTitle, Table, TableRow } from '~design-system';
+import { Badge, ContentCell, InputSearch, SubTitle, Table, TableRow } from '~design-system';
 import { getProfileProjects } from '../../../api/quality-profiles';
+import EmptySearch from '../../../components/common/EmptySearch';
 import ListFooter from '../../../components/controls/ListFooter';
+import Tooltip from '../../../components/controls/Tooltip';
 import { translate } from '../../../helpers/l10n';
 import { getProjectUrl } from '../../../helpers/urls';
 import { Profile } from '../types';
 import ChangeProjectsForm from './ChangeProjectsForm';
+
+const MIN_SEARCH_QUERY_LENGTH = 2;
 
 interface Props {
   organization: string;
@@ -39,6 +43,7 @@ interface State {
   loadingMore: boolean;
   page: number;
   projects: Array<{ key: string; name: string }>;
+  query: string;
   total: number;
 }
 
@@ -51,6 +56,7 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
     loadingMore: false,
     page: 1,
     projects: [],
+    query: '',
     total: 0,
   };
 
@@ -60,8 +66,11 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
   }
 
   componentDidUpdate(prevProps: Props) {
-    if (prevProps.profile.key !== this.props.profile.key) {
-      this.loadProjects();
+    if (
+      prevProps.profile.key !== this.props.profile.key ||
+      prevProps.profile.isDefault !== this.props.profile.isDefault
+    ) {
+      this.setState({ query: '' }, () => this.loadProjects());
     }
   }
 
@@ -76,15 +85,12 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
   };
 
   loadProjects() {
-    if (this.props.profile.isDefault) {
-      this.setState({ loading: false, projects: [] });
-      return;
-    }
-
     this.setState({ loading: true });
-    const data = { key: this.props.profile.key, p: 1 };
+    const { query } = this.state;
+    const data = { ...this.getSearchParams(), p: 1 };
     getProfileProjects(data).then(({ paging, results }) => {
-      if (this.mounted) {
+      // A reply for an older search text can arrive after the latest one.
+      if (this.mounted && query === this.state.query) {
         this.setState({
           projects: results,
           total: paging.total,
@@ -97,9 +103,10 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
 
   loadMore = () => {
     this.setState({ loadingMore: true });
-    const data = { key: this.props.profile.key, p: this.state.page + 1 };
+    const { query } = this.state;
+    const data = { ...this.getSearchParams(), p: this.state.page + 1 };
     getProfileProjects(data).then(({ paging, results }) => {
-      if (this.mounted) {
+      if (this.mounted && query === this.state.query) {
         this.setState((state) => ({
           projects: [...state.projects, ...results],
           total: paging.total,
@@ -108,6 +115,19 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
         }));
       }
     }, this.stopLoading);
+  };
+
+  getSearchParams() {
+    const { query } = this.state;
+    return {
+      key: this.props.profile.key,
+      includeDefaultAssociations: true,
+      q: query !== '' ? query : undefined,
+    };
+  }
+
+  handleQueryChange = (query: string) => {
+    this.setState({ query }, () => this.loadProjects());
   };
 
   handleChangeClick = () => {
@@ -121,10 +141,10 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
 
   renderDefault() {
     return (
-      <>
+      <div className="sw-mb-4">
         <Badge className="sw-mr-2">{translate('default')}</Badge>
         {translate('quality_profiles.projects_for_default')}
-      </>
+      </div>
     );
   }
 
@@ -133,8 +153,12 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
       return <Spinner />;
     }
 
-    const { projects } = this.state;
+    const { projects, query } = this.state;
     const { profile } = this.props;
+
+    if (query !== '' && projects.length === 0) {
+      return <EmptySearch />;
+    }
 
     if (profile.activeRuleCount === 0 && projects.length === 0) {
       return translate('quality_profiles.cannot_associate_projects_no_rules');
@@ -192,9 +216,24 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
               {translate('quality_profiles.change_projects')}
             </Button>
           )}
+          {profile.isDefault && (
+            <div className="sw-ml-auto">
+              <Tooltip content={translate('projects.search')}>
+                <InputSearch
+                  loading={this.state.loading}
+                  minLength={MIN_SEARCH_QUERY_LENGTH}
+                  onChange={this.handleQueryChange}
+                  placeholder={translate('search.search_for_projects')}
+                  searchInputAriaLabel={translate('search_verb')}
+                  value={this.state.query}
+                />
+              </Tooltip>
+            </div>
+          )}
         </div>
 
-        {profile.isDefault ? this.renderDefault() : this.renderProjects()}
+        {profile.isDefault && this.renderDefault()}
+        {this.renderProjects()}
 
         {this.state.formOpen && <ChangeProjectsForm onClose={this.closeForm} profile={profile} organization={this.props.organization} />}
       </section>
