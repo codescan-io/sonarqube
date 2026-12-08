@@ -26,10 +26,11 @@ import {
   IconCheckCircle,
   IconClock,
   IconSecurityFinding,
+  IconStatusResolved,
   Text,
 } from '@sonarsource/echoes-react';
 import * as React from 'react';
-import { Card, FlagMessage, Spinner } from '~design-system';
+import { Card } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import {
@@ -54,6 +55,7 @@ import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, STATUS_COLORS, tint } from './charts/colors';
 import { toDelta } from './charts/Delta';
 import InlineBar from './charts/InlineBar';
+import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
 import HealthGrade, { GRADE_COLORS } from './HealthGrade';
 import StatTile from './StatTile';
 
@@ -97,6 +99,7 @@ export default function ExecutiveBrief({ onOpen, organization, period }: Readonl
   const [data, setData] = React.useState<BriefData>();
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
+  const [attempt, retry] = useRetry();
   const overview = useOverviewData(organization);
 
   React.useEffect(() => {
@@ -120,7 +123,7 @@ export default function ExecutiveBrief({ onOpen, organization, period }: Readonl
     return () => {
       active = false;
     };
-  }, [organization, period]);
+  }, [organization, period, attempt]);
 
   const health = React.useMemo(
     () => (data ? computeOrganizationHealth(data, overview.projects, now) : undefined),
@@ -131,22 +134,24 @@ export default function ExecutiveBrief({ onOpen, organization, period }: Readonl
   return (
     <div>
       {error && (
-        <FlagMessage className="sw-mb-4" variant="error">
-          {translate('analytics.load_error')}
-        </FlagMessage>
+        <LoadError
+          message={translate('analytics.brief.load_error')}
+          onRetry={retry}
+          retrying={loading}
+        />
       )}
 
       {data === undefined || health === undefined ? (
-        <Spinner loading={loading} />
+        loading && <BriefSkeleton />
       ) : (
         <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
           <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-6">
             <HealthHero
-              className="sw-col-span-5"
+              className="sw-col-span-12 sm:sw-col-span-5"
               health={health}
               loading={overview.loadingProjects}
             />
-            <InsightsCard className="sw-col-span-7" insights={insights} />
+            <InsightsCard className="sw-col-span-12 sm:sw-col-span-7" insights={insights} />
           </div>
 
           <Kpis data={data} onOpen={onOpen} />
@@ -154,8 +159,16 @@ export default function ExecutiveBrief({ onOpen, organization, period }: Readonl
           <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-6">
             {hasTeams(overview.projects) ? (
               <>
-                <TopRisks className="sw-col-span-7" now={now} overview={overview} />
-                <TeamsAtAGlance className="sw-col-span-5" now={now} overview={overview} />
+                <TopRisks
+                  className="sw-col-span-12 sm:sw-col-span-7"
+                  now={now}
+                  overview={overview}
+                />
+                <TeamsAtAGlance
+                  className="sw-col-span-12 sm:sw-col-span-5"
+                  now={now}
+                  overview={overview}
+                />
               </>
             ) : (
               <TopRisks className="sw-col-span-12" now={now} overview={overview} />
@@ -289,9 +302,12 @@ function Kpis({
     ? share(security.totals.fixedWithinSla, security.totals.fixed)
     : undefined;
   const backlogChange = getChange(last?.remediationEffortMinutes, first?.remediationEffortMinutes);
+  const resolutions = data.resolutions?.totals;
+  // Introduced minus resolved: below zero the backlog shrank.
+  const netChange = resolutions?.netChange;
 
   return (
-    <div className="sw-grid sw-grid-cols-3 sw-gap-4 sw-mb-6">
+    <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 sw-gap-4 sw-mb-6">
       <StatTile
         onClick={open(AnalyticsTab.Governance)}
         color={STATUS_COLORS.success}
@@ -370,8 +386,29 @@ function Kpis({
         }
         icon={<IconClock />}
         label={translate('analytics.roi.backlog')}
+        trend={data.trend.map(({ remediationEffortMinutes }) => remediationEffortMinutes)}
       >
         {last ? formatHours(last.remediationEffortMinutes) : '-'}
+      </StatTile>
+      <StatTile
+        onClick={open(AnalyticsTab.Governance)}
+        color={
+          netChange === undefined || netChange <= 0 ? STATUS_COLORS.success : STATUS_COLORS.danger
+        }
+        footnote={
+          resolutions
+            ? translateWithParameters(
+                'analytics.brief.net_change_footnote',
+                integer(resolutions.resolved),
+                integer(resolutions.introduced),
+              )
+            : translate('analytics.brief.net_change_unavailable')
+        }
+        icon={<IconStatusResolved />}
+        label={translate('analytics.brief.net_change')}
+        trend={data.trend.map(({ openIssues }) => openIssues)}
+      >
+        {netChange === undefined ? '-' : formatSigned(netChange, integer)}
       </StatTile>
     </div>
   );
@@ -502,3 +539,32 @@ const Rank = styled.span`
   color: var(--echoes-color-text-accent);
   font-weight: 700;
 `;
+
+/** A count with its sign, so a change reads at a glance: +12, −8, 0. The minus is the typographic one. */
+function formatSigned(value: number, format: (n: number) => string) {
+  if (value === 0) {
+    return format(0);
+  }
+  return `${value > 0 ? '+' : '\u2212'}${format(Math.abs(value))}`;
+}
+
+/** The shape of the brief while it loads. */
+function BriefSkeleton() {
+  return (
+    <DashboardSkeleton>
+      <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-6">
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-5" style={{ height: 280 }} />
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-7" style={{ height: 280 }} />
+      </div>
+      <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 sw-gap-4 sw-mb-6">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <SkeletonBlock key={i} style={{ height: 132 }} />
+        ))}
+      </div>
+      <div className="sw-grid sw-grid-cols-12 sw-gap-6">
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-7" style={{ height: 240 }} />
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-5" style={{ height: 240 }} />
+      </div>
+    </DashboardSkeleton>
+  );
+}

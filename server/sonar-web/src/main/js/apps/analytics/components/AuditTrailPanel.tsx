@@ -28,7 +28,7 @@ import {
   TextSize,
 } from '@sonarsource/echoes-react';
 import * as React from 'react';
-import { ContentCell, FlagMessage, NumericalCell, Spinner, Table, TableRow } from '~design-system';
+import { ContentCell, NumericalCell, Table, TableRow } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import {
@@ -45,6 +45,7 @@ import { auditTable, auditUsersTable, userLabel } from '../governance';
 import { useIsReport } from '../report';
 import { periodRequest, useLoaded } from '../useLoaded';
 import ChartCard from './charts/ChartCard';
+import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
 import Pagination, { PAGE_SIZES } from './Pagination';
 
@@ -86,7 +87,7 @@ export default function AuditTrailPanel({
 
   React.useEffect(() => setPage(1), [request]);
 
-  const { data, error, loading } = useLoaded(
+  const { data, error, loading, reload } = useLoaded(
     () => getIssueAudit({ ...request, p: page, ps: pageSize }),
     [request, page, pageSize],
   );
@@ -104,7 +105,7 @@ export default function AuditTrailPanel({
   };
 
   if (data === undefined) {
-    return error ? <LoadError /> : <Spinner loading={loading} />;
+    return error ? <PanelError onRetry={reload} /> : <AuditSkeleton />;
   }
 
   return (
@@ -114,7 +115,7 @@ export default function AuditTrailPanel({
     >
       {error && (
         <div className="sw-col-span-12">
-          <LoadError />
+          <PanelError onRetry={reload} retrying={loading} />
         </div>
       )}
       <ChartCard
@@ -195,14 +196,6 @@ export default function AuditTrailPanel({
         />
       </ChartCard>
     </div>
-  );
-}
-
-function LoadError() {
-  return (
-    <FlagMessage className="sw-mb-4" variant="error">
-      {translate('analytics.load_error')}
-    </FlagMessage>
   );
 }
 
@@ -332,5 +325,21 @@ function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
         );
       })}
     </Table>
+  );
+}
+
+function PanelError(props: Readonly<{ onRetry: () => void; retrying?: boolean }>) {
+  return <LoadError message={translate('analytics.governance.audit.load_error')} {...props} />;
+}
+
+/** Activity by user, then the changes, while they load. */
+function AuditSkeleton() {
+  return (
+    <DashboardSkeleton>
+      <div className="sw-flex sw-flex-col sw-gap-6">
+        <SkeletonBlock style={{ height: 280 }} />
+        <SkeletonBlock style={{ height: 400 }} />
+      </div>
+    </DashboardSkeleton>
   );
 }

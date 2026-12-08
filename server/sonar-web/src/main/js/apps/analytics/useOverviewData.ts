@@ -20,6 +20,7 @@
 
 import * as React from 'react';
 import { TaskStatuses } from '../../types/tasks';
+import { useRetry } from './components/DashboardStates';
 import {
   AnalyticsProject,
   IssueMatrix,
@@ -31,12 +32,17 @@ import {
 export interface OverviewData {
   /** Estimated minutes to fix the open issues of each project. */
   effortMinutes: Record<string, number>;
+  /** Something failed: the projects, their issues or their background tasks. */
   error: boolean;
   loadingIssues: boolean;
   loadingProjects: boolean;
   loadingTasks: boolean;
   matrices: Record<string, IssueMatrix>;
   projects: AnalyticsProject[];
+  /** The project list itself failed, so there is nothing to show. */
+  projectsFailed: boolean;
+  /** Loads everything again, after a failure. */
+  reload: () => void;
   taskStatuses: Record<string, TaskStatuses>;
   totalProjects: number;
 }
@@ -55,11 +61,14 @@ export function useOverviewData(organization: string): OverviewData {
   const [taskStatuses, setTaskStatuses] = React.useState<Record<string, TaskStatuses>>({});
   const [loadingTasks, setLoadingTasks] = React.useState(false);
   const [error, setError] = React.useState(false);
+  const [projectsFailed, setProjectsFailed] = React.useState(false);
+  const [attempt, reload] = useRetry();
 
   React.useEffect(() => {
     let active = true;
     setLoadingProjects(true);
     setError(false);
+    setProjectsFailed(false);
     fetchOrganizationProjects(organization).then(
       (result) => {
         if (active) {
@@ -71,6 +80,7 @@ export function useOverviewData(organization: string): OverviewData {
       () => {
         if (active) {
           setError(true);
+          setProjectsFailed(true);
           setLoadingProjects(false);
         }
       },
@@ -78,7 +88,7 @@ export function useOverviewData(organization: string): OverviewData {
     return () => {
       active = false;
     };
-  }, [organization]);
+  }, [organization, attempt]);
 
   // Issues and background tasks are loaded once for every project; all filtering after
   // that happens in the browser, so clicking around the charts is instant.
@@ -132,6 +142,8 @@ export function useOverviewData(organization: string): OverviewData {
     loadingTasks,
     matrices,
     projects,
+    projectsFailed,
+    reload,
     taskStatuses,
     totalProjects,
   };

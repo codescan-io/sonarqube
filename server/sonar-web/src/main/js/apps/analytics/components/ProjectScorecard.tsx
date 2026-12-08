@@ -21,14 +21,7 @@
 import styled from '@emotion/styled';
 import { IconCheckCircle, IconError, LinkStandalone, Text } from '@sonarsource/echoes-react';
 import * as React from 'react';
-import {
-  FlagMessage,
-  MetricsRatingBadge,
-  Modal,
-  QualityGateIndicator,
-  Spinner,
-  themeBorder,
-} from '~design-system';
+import { MetricsRatingBadge, Modal, QualityGateIndicator, themeBorder } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import { getTasksForComponent } from '../../../api/ce';
@@ -47,6 +40,7 @@ import { Task } from '../../../types/tasks';
 import { Measure } from '../../../types/types';
 import { ReadinessReason, SLA_SEVERITIES, getReadiness } from '../quality';
 import { STATUS_COLORS, tint } from './charts/colors';
+import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
 
 interface Props {
   /** Last analysis date when already known; CE history alone forgets analyses after 180 days. */
@@ -115,6 +109,7 @@ export default function ProjectScorecard(props: Readonly<Props>) {
   const { analysisDate, name, onClose, projectKey } = props;
   const [data, setData] = React.useState<ScorecardData>();
   const [error, setError] = React.useState(false);
+  const [attempt, retry] = useRetry();
 
   React.useEffect(() => {
     let active = true;
@@ -127,14 +122,16 @@ export default function ProjectScorecard(props: Readonly<Props>) {
     return () => {
       active = false;
     };
-  }, [projectKey]);
+  }, [projectKey, attempt]);
 
   return (
     <Modal
       body={
         <>
-          {error && <FlagMessage variant="error">{translate('analytics.load_error')}</FlagMessage>}
-          {!error && data === undefined && <Spinner />}
+          {error && (
+            <LoadError message={translate('analytics.scorecard.load_error')} onRetry={retry} />
+          )}
+          {!error && data === undefined && <ScorecardSkeleton />}
           {data && (
             <ScorecardBody analysisDate={analysisDate} data={data} projectKey={projectKey} />
           )}
@@ -331,6 +328,24 @@ function ScorecardBody(
         </LinkStandalone>
       </section>
     </div>
+  );
+}
+
+/** The verdict, the quality gate, the three ratings and the two rows of figures, while they load. */
+function ScorecardSkeleton() {
+  return (
+    <DashboardSkeleton>
+      <div className="sw-flex sw-flex-col sw-gap-6">
+        <SkeletonBlock style={{ height: 72 }} />
+        <SkeletonBlock style={{ height: 48 }} />
+        <div className="sw-grid sw-grid-cols-3 sw-gap-4">
+          {[0, 1, 2].map((i) => (
+            <SkeletonBlock key={i} style={{ height: 64 }} />
+          ))}
+        </div>
+        <SkeletonBlock style={{ height: 120 }} />
+      </div>
+    </DashboardSkeleton>
   );
 }
 

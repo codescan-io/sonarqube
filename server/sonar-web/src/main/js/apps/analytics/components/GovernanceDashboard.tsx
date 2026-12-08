@@ -20,7 +20,7 @@
 
 import { IconBug, IconCheckCircle, IconWarning, Text } from '@sonarsource/echoes-react';
 import { format } from 'date-fns';
-import { FlagMessage, Spinner } from '~design-system';
+import { FlagMessage } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import {
@@ -43,6 +43,7 @@ import { MAGNITUDE_COLOR, RESOLUTION_COLORS, STATUS_COLORS } from './charts/colo
 import { toDelta } from './charts/Delta';
 import LineTimeline from './charts/LineTimeline';
 import CustomRulesPanel from './CustomRulesPanel';
+import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
 import ExceptionGovernancePanel from './ExceptionGovernancePanel';
 import ExportCsvButton from './ExportCsvButton';
 import ScanComparisonPanel, { ScanSelection } from './ScanComparisonPanel';
@@ -80,7 +81,7 @@ const dismissed = (counts: { accepted: number; falsePositive: number }) =>
 
 /** Policy and trends, the comparison of two scans, and the exceptions: what compliance reviews. */
 export function ComplianceReport({ onScanChange, organization, period, scan }: Readonly<Props>) {
-  const { data, error, loading } = useLoaded(async () => {
+  const { data, error, loading, reload } = useLoaded(async () => {
     const request = { organization, ...periodRequest(period) };
     const [trend, resolutions, exceptions] = await Promise.all([
       getQualityTrend(request),
@@ -96,12 +97,14 @@ export function ComplianceReport({ onScanChange, organization, period, scan }: R
         {translate('analytics.governance.compliance.trends')}
       </h3>
       {error && (
-        <FlagMessage className="sw-mb-4" variant="error">
-          {translate('analytics.load_error')}
-        </FlagMessage>
+        <LoadError
+          message={translate('analytics.governance.compliance.load_error')}
+          onRetry={reload}
+          retrying={loading}
+        />
       )}
       {data === undefined ? (
-        <Spinner loading={loading} />
+        !error && <ComplianceSkeleton />
       ) : (
         <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
           <PolicyTiles resolutions={data.resolutions} trend={data.trend} />
@@ -158,7 +161,7 @@ function PolicyTiles({
   const { totals } = resolutions;
 
   return (
-    <div className="sw-grid sw-grid-cols-4 sw-gap-4 sw-mb-6">
+    <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-4 sw-gap-4 sw-mb-6">
       <StatTile
         color={STATUS_COLORS.success}
         delta={
@@ -328,7 +331,7 @@ function TrendCharts({
         title={translate('analytics.governance.compliance.progress')}
       >
         <div className="sw-grid sw-grid-cols-12 sw-gap-6">
-          <div className="sw-col-span-8">
+          <div className="sw-col-span-12 sm:sw-col-span-8">
             <LineTimeline
               formatValue={formatValue}
               points={buckets.map((bucket) => ({
@@ -360,7 +363,7 @@ function TrendCharts({
               ]}
             />
           </div>
-          <div className="sw-col-span-4 sw-flex sw-flex-col sw-gap-4">
+          <div className="sw-col-span-12 sm:sw-col-span-4 sw-flex sw-flex-col sw-gap-4">
             <Text className="sw-typo-semibold">{translate('analytics.quality.how_resolved')}</Text>
             <BarList
               items={(['fixed', 'removed', 'accepted', 'falsePositive'] as const).map((key) => ({
@@ -392,5 +395,22 @@ function TrendCharts({
         )}
       </ChartCard>
     </div>
+  );
+}
+
+/** The four policy tiles and the two trend charts, while they load. */
+function ComplianceSkeleton() {
+  return (
+    <DashboardSkeleton>
+      <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-4 sw-gap-4 sw-mb-6">
+        {[0, 1, 2, 3].map((i) => (
+          <SkeletonBlock key={i} style={{ height: 132 }} />
+        ))}
+      </div>
+      <div className="sw-flex sw-flex-col sw-gap-6">
+        <SkeletonBlock style={{ height: 320 }} />
+        <SkeletonBlock style={{ height: 360 }} />
+      </div>
+    </DashboardSkeleton>
   );
 }

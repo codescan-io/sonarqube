@@ -43,7 +43,6 @@ import org.sonar.db.user.UserDto;
 import org.sonar.server.analytics.ws.AnalyticsPeriod.Interval;
 import org.sonar.server.analytics.ws.AuditActionClassifier.Action;
 import org.sonar.server.analytics.ws.AuditActionClassifier.Classified;
-import org.sonar.server.exceptions.NotFoundException;
 
 import static org.sonar.api.utils.DateUtils.formatDateTime;
 import static org.sonar.server.analytics.ws.AnalyticsWsSupport.PARAM_ORGANIZATION;
@@ -58,6 +57,8 @@ public class IssueAuditAction implements AnalyticsWsAction {
   static final String PARAM_USER = "user";
   static final String PARAM_PROJECT = "project";
   static final String PARAM_INCLUDE_ANALYSIS = "includeAnalysisChanges";
+  /** Matches the author of no change: no stored change has an empty login. */
+  private static final String NO_USER = "";
 
   private final DbClient dbClient;
   private final AnalyticsWsSupport support;
@@ -147,16 +148,17 @@ public class IssueAuditAction implements AnalyticsWsAction {
     }
   }
 
+  /**
+   * An unknown login lists nothing, as a user with no changes does. Answering "not found" instead would let an
+   * organization administrator learn which logins exist in other organizations of the instance.
+   */
   @Nullable
   private String userUuid(DbSession dbSession, @Nullable String login) {
     if (login == null) {
       return null;
     }
     UserDto user = dbClient.userDao().selectByLogin(dbSession, login);
-    if (user == null) {
-      throw new NotFoundException(String.format("User '%s' not found", login));
-    }
-    return user.getUuid();
+    return user == null ? NO_USER : user.getUuid();
   }
 
   private static void writeChange(JsonWriter json, IssueAuditChangeDto change, Map<String, UserDto> users) {

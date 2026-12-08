@@ -19,6 +19,7 @@
  */
 
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { getTasksForComponent } from '../../../../api/ce';
 import { searchIssues } from '../../../../api/issues';
 import { getMeasures } from '../../../../api/measures';
@@ -99,4 +100,16 @@ it('says when a project is ready to release', async () => {
   renderComponent(<ProjectScorecard name="Force App" onClose={jest.fn()} projectKey="force-app" />);
 
   expect(await screen.findByText('analytics.scorecard.ready')).toBeInTheDocument();
+});
+
+it('loads the scorecard again when the user retries after a failure', async () => {
+  const user = userEvent.setup();
+  jest.mocked(getMeasures).mockRejectedValueOnce(new Error('boom'));
+  renderComponent(<ProjectScorecard name="Force App" onClose={jest.fn()} projectKey="force-app" />);
+
+  expect(await screen.findByText('analytics.scorecard.load_error')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'analytics.retry' }));
+
+  expect(await screen.findByText('analytics.scorecard.not_ready')).toBeInTheDocument();
+  expect(screen.queryByText('analytics.scorecard.load_error')).not.toBeInTheDocument();
 });

@@ -40,6 +40,16 @@ describe('escapeCsv', () => {
     expect(escapeCsv('+1')).toBe("'+1");
     expect(escapeCsv('@SUM(A1)')).toBe("'@SUM(A1)");
   });
+
+  it('also catches formulas behind leading spaces or written with full-width signs', () => {
+    expect(escapeCsv('  =1+1')).toBe("'  =1+1");
+    expect(escapeCsv('\tcmd')).toBe("'\tcmd");
+    expect(escapeCsv('＝1+1')).toBe("'＝1+1");
+    expect(escapeCsv('＋1')).toBe("'＋1");
+    // ordinary text that only contains a sign is left alone
+    expect(escapeCsv('a = b')).toBe('a = b');
+    expect(escapeCsv('  plain')).toBe('  plain');
+  });
 });
 
 it('writes a header and rows with CRLF line ends', () => {

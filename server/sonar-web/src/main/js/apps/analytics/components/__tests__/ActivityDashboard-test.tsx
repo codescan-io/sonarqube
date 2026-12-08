@@ -203,11 +203,16 @@ it('says when nothing ran', async () => {
   expect(screen.getByText('analytics.activity.no_tasks')).toBeInTheDocument();
 });
 
-it('shows an error when loading fails', async () => {
-  jest.mocked(getOrganizationActivity).mockRejectedValue(new Error('boom'));
+it('shows an error and loads again on retry', async () => {
+  const user = userEvent.setup();
+  jest.mocked(getOrganizationActivity).mockRejectedValueOnce(new Error('boom'));
   renderComponent(<ActivityDashboard organization="my-org" period={30} />);
 
-  expect(await screen.findByText('analytics.load_error')).toBeInTheDocument();
+  expect(await screen.findByText('analytics.activity.load_error')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'analytics.retry' }));
+
+  expect(await screen.findByText('analytics.activity.analyses')).toBeInTheDocument();
+  expect(screen.queryByText('analytics.activity.load_error')).not.toBeInTheDocument();
 });
 
 function tileButton(label: string) {
@@ -330,4 +335,31 @@ it('loads more rows on demand', async () => {
   expect(
     panel.queryByRole('button', { name: 'analytics.table.show_more' }),
   ).not.toBeInTheDocument();
+});
+
+it('retries the page that failed, keeping the rows already shown', async () => {
+  const user = userEvent.setup();
+  jest
+    .mocked(getOrganizationTasks)
+    .mockResolvedValueOnce({ paging: { pageIndex: 1, pageSize: 20, total: 2 }, tasks: [task('1')] })
+    .mockRejectedValueOnce(new Error('boom'))
+    .mockResolvedValueOnce({
+      paging: { pageIndex: 2, pageSize: 20, total: 2 },
+      tasks: [task('2')],
+    });
+  renderComponent(<ActivityDashboard organization="my-org" period={30} />);
+  await screen.findByText('analytics.activity.analyses');
+  await user.click(tileButton('analytics.activity.analyses'));
+  const panel = within(
+    await screen.findByRole('region', { name: 'analytics.activity.drilldown.analyses' }),
+  );
+  await panel.findByRole('link', { name: 'Project 1' });
+  await user.click(panel.getByRole('button', { name: 'analytics.table.show_more' }));
+  expect(await panel.findByText('analytics.activity.drilldown.load_error')).toBeInTheDocument();
+
+  await user.click(panel.getByRole('button', { name: 'analytics.retry' }));
+
+  expect(getOrganizationTasks).toHaveBeenLastCalledWith(expect.objectContaining({ p: 2 }));
+  expect(await panel.findByRole('link', { name: 'Project 2' })).toBeInTheDocument();
+  expect(panel.getByRole('link', { name: 'Project 1' })).toBeInTheDocument();
 });

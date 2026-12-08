@@ -235,11 +235,12 @@ it('loads the period it is given', async () => {
   expect(getQualityTrend).toHaveBeenLastCalledWith(expect.objectContaining({ interval: 'week' }));
 });
 
-it('shows an error when loading fails', async () => {
+it('shows an error with a retry when loading fails', async () => {
   jest.mocked(getQualityTrend).mockRejectedValue(new Error('boom'));
   renderComponent(<QualityDashboard organization="my-org" period={30} />);
 
-  expect(await screen.findByText('analytics.load_error')).toBeInTheDocument();
+  expect(await screen.findByText('analytics.risk.load_error')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'analytics.retry' })).toBeInTheDocument();
 });
 
 it('shows the top root causes from debt analysis when there are some', async () => {

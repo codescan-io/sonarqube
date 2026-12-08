@@ -116,8 +116,12 @@ export default function PullRequestsPanel({ days, organization }: Readonly<Props
     );
   };
 
-  if (unavailable || data === undefined) {
+  if (unavailable) {
     return null;
+  }
+  if (data === undefined) {
+    // Nothing to draw until CodeScan answers, but a PDF being made must still wait for it.
+    return loading ? <div aria-busy="true" hidden /> : null;
   }
 
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);

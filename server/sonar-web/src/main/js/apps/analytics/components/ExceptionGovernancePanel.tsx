@@ -29,7 +29,7 @@ import {
   TextSize,
 } from '@sonarsource/echoes-react';
 import * as React from 'react';
-import { ContentCell, FlagMessage, Spinner, Table, TableRow, ToggleButton } from '~design-system';
+import { ContentCell, Table, TableRow, ToggleButton } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import { GovernedException, getExceptions } from '../../../api/analytics';
@@ -41,6 +41,7 @@ import { exceptionsTable, userLabel } from '../governance';
 import { useLoaded } from '../useLoaded';
 import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, STATUS_COLORS } from './charts/colors';
+import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
 import Pagination, { PAGE_SIZES } from './Pagination';
 import StatTile from './StatTile';
@@ -59,7 +60,7 @@ export default function ExceptionGovernancePanel({
   const [statuses, setStatuses] = React.useState(ALL);
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState<number>(PAGE_SIZES[0]);
-  const { data, error, loading } = useLoaded(
+  const { data, error, loading, reload } = useLoaded(
     () => getExceptions({ organization, statuses, p: page, ps: pageSize, soonDays: SOON_DAYS }),
     [organization, statuses, page, pageSize],
   );
@@ -75,15 +76,15 @@ export default function ExceptionGovernancePanel({
   };
 
   if (data === undefined) {
-    return error ? <LoadError /> : <Spinner loading={loading} />;
+    return error ? <PanelError onRetry={reload} /> : <ExceptionsSkeleton />;
   }
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
   const { summary } = data;
 
   return (
     <section aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
-      {error && <LoadError />}
-      <div className="sw-grid sw-grid-cols-6 sw-gap-4 sw-mb-6">
+      {error && <PanelError onRetry={reload} retrying={loading} />}
+      <div className="sw-grid sw-grid-cols-3 sm:sw-grid-cols-6 sw-gap-4 sw-mb-6">
         <StatTile
           color={MAGNITUDE_COLOR}
           icon={<IconCheckCircle />}
@@ -177,14 +178,6 @@ export default function ExceptionGovernancePanel({
   );
 }
 
-function LoadError() {
-  return (
-    <FlagMessage className="sw-mb-4" variant="error">
-      {translate('analytics.load_error')}
-    </FlagMessage>
-  );
-}
-
 function ExceptionsTable({ exceptions }: Readonly<{ exceptions: GovernedException[] }>) {
   return (
     <Table
@@ -273,5 +266,23 @@ function ExceptionsTable({ exceptions }: Readonly<{ exceptions: GovernedExceptio
         </TableRow>
       ))}
     </Table>
+  );
+}
+
+function PanelError(props: Readonly<{ onRetry: () => void; retrying?: boolean }>) {
+  return <LoadError message={translate('analytics.governance.exceptions.load_error')} {...props} />;
+}
+
+/** The six exception tiles and the table, while they load. */
+function ExceptionsSkeleton() {
+  return (
+    <DashboardSkeleton>
+      <div className="sw-grid sw-grid-cols-3 sm:sw-grid-cols-6 sw-gap-4 sw-mb-6">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <SkeletonBlock key={i} style={{ height: 104 }} />
+        ))}
+      </div>
+      <SkeletonBlock style={{ height: 360 }} />
+    </DashboardSkeleton>
   );
 }

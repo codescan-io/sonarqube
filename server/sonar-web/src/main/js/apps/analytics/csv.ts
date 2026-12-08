@@ -30,9 +30,10 @@ export interface CsvTable {
 
 /**
  * Cells a spreadsheet would run as a formula. Exported data holds user text (comments, file paths), so such cells are
- * prefixed with a quote to be read as text.
+ * prefixed with a quote to be read as text. Leading spaces are skipped first, as spreadsheets skip them, and the
+ * full-width forms of the formula signs count too, as some spreadsheets read them as the ASCII ones.
  */
-const FORMULA_START = /^[=+\-@\t\r]/;
+const FORMULA_START = /^[\t\r]|^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/;
 
 export function escapeCsv(value: CsvValue): string {
   if (value === null || value === undefined) {

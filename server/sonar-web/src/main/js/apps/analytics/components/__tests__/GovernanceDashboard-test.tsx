@@ -19,6 +19,7 @@
  */
 
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {
   getCustomRules,
   getExceptions,
@@ -245,4 +246,23 @@ it('shows who changed findings and how the custom rules behave', async () => {
   expect(await screen.findAllByText('No hard-coded IDs')).toHaveLength(2);
   expect(screen.getByText('analytics.governance.rules.tune')).toBeInTheDocument();
   expect(screen.getByText('analytics.governance.rules.tuning_count.1')).toBeInTheDocument();
+});
+
+it('says which section failed and loads only that section again on retry', async () => {
+  const user = userEvent.setup();
+  jest.mocked(getCustomRules).mockRejectedValueOnce(new Error('boom'));
+  renderComponent(<GovernanceDashboard organization="org" period={90} />);
+
+  expect(await screen.findByText('analytics.governance.rules.load_error')).toBeInTheDocument();
+  // the other sections are not affected
+  expect(screen.queryByText('analytics.governance.compliance.load_error')).not.toBeInTheDocument();
+  expect(await screen.findByText('Validated by AppSec')).toBeInTheDocument();
+  const exceptionCalls = jest.mocked(getExceptions).mock.calls.length;
+
+  await user.click(screen.getByRole('button', { name: 'analytics.retry' }));
+
+  expect(await screen.findAllByText('No hard-coded IDs')).toHaveLength(2);
+  expect(screen.queryByText('analytics.governance.rules.load_error')).not.toBeInTheDocument();
+  expect(getCustomRules).toHaveBeenCalledTimes(2);
+  expect(getExceptions).toHaveBeenCalledTimes(exceptionCalls);
 });

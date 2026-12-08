@@ -20,15 +20,7 @@
 
 import { LinkStandalone, Text, TextSize } from '@sonarsource/echoes-react';
 import { format } from 'date-fns';
-import {
-  Badge,
-  ContentCell,
-  FlagMessage,
-  NumericalCell,
-  Spinner,
-  Table,
-  TableRow,
-} from '~design-system';
+import { Badge, ContentCell, FlagMessage, NumericalCell, Table, TableRow } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import { CustomRuleStats, getCustomRules } from '../../../api/analytics';
@@ -43,6 +35,7 @@ import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, SEVERITY_COLORS } from './charts/colors';
 import ColumnTimeline from './charts/ColumnTimeline';
 import Sparkline from './charts/Sparkline';
+import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
 
 const COLUMNS = ['26%', '8%', '22%', '10%', '10%', '12%', '12%'];
@@ -55,13 +48,13 @@ export default function CustomRulesPanel({
   organization,
   period,
 }: Readonly<{ organization: string; period: number }>) {
-  const { data, error, loading } = useLoaded(
+  const { data, error, loading, reload } = useLoaded(
     () => getCustomRules({ organization, ...periodRequest(period) }),
     [organization, period],
   );
 
   if (data === undefined) {
-    return error ? <LoadError /> : <Spinner loading={loading} />;
+    return error ? <PanelError onRetry={reload} /> : <RulesSkeleton />;
   }
   const { rules } = data;
   const tuning = rules.filter(needsTuning);
@@ -73,7 +66,7 @@ export default function CustomRulesPanel({
     >
       {error && (
         <div className="sw-col-span-12">
-          <LoadError />
+          <PanelError onRetry={reload} retrying={loading} />
         </div>
       )}
       <ChartCard
@@ -108,14 +101,6 @@ export default function CustomRulesPanel({
         <TrendCard period={period} rules={rules} />
       )}
     </div>
-  );
-}
-
-function LoadError() {
-  return (
-    <FlagMessage className="sw-mb-4" variant="error">
-      {translate('analytics.load_error')}
-    </FlagMessage>
   );
 }
 
@@ -254,5 +239,18 @@ function TrendCard({ period, rules }: Readonly<{ period: number; rules: CustomRu
         {translate('analytics.governance.rules.retention_note')}
       </Text>
     </ChartCard>
+  );
+}
+
+function PanelError(props: Readonly<{ onRetry: () => void; retrying?: boolean }>) {
+  return <LoadError message={translate('analytics.governance.rules.load_error')} {...props} />;
+}
+
+/** The rules table, while it loads. */
+function RulesSkeleton() {
+  return (
+    <DashboardSkeleton>
+      <SkeletonBlock style={{ height: 320 }} />
+    </DashboardSkeleton>
   );
 }

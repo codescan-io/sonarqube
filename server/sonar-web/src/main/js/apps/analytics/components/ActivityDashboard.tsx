@@ -29,7 +29,6 @@ import {
 } from '@sonarsource/echoes-react';
 import { format as formatDate, parseISO } from 'date-fns';
 import * as React from 'react';
-import { FlagMessage, Spinner } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import {
@@ -57,6 +56,7 @@ import { MAGNITUDE_COLOR, STATUS_COLORS } from './charts/colors';
 import ColumnTimeline from './charts/ColumnTimeline';
 import { toDelta } from './charts/Delta';
 import LineTimeline from './charts/LineTimeline';
+import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
 import PullRequestsPanel from './PullRequestsPanel';
 import StatTile from './StatTile';
 
@@ -97,6 +97,7 @@ export default function ActivityDashboard({ organization, period }: Readonly<Pro
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
   const [drilldown, setDrilldown] = React.useState<Drilldown>();
+  const [attempt, retry] = useRetry();
   const request = React.useMemo(() => getActivityRequest(period, new Date()), [period]);
 
   React.useEffect(() => {
@@ -124,7 +125,7 @@ export default function ActivityDashboard({ organization, period }: Readonly<Pro
     return () => {
       active = false;
     };
-  }, [organization, request]);
+  }, [organization, request, attempt]);
 
   const toggleDrilldown = (value: Drilldown) =>
     setDrilldown((current) => (current === value ? undefined : value));
@@ -132,13 +133,15 @@ export default function ActivityDashboard({ organization, period }: Readonly<Pro
   return (
     <>
       {error && (
-        <FlagMessage className="sw-mb-4" variant="error">
-          {translate('analytics.load_error')}
-        </FlagMessage>
+        <LoadError
+          message={translate('analytics.activity.load_error')}
+          onRetry={retry}
+          retrying={loading}
+        />
       )}
 
       {activity === undefined ? (
-        <Spinner loading={loading} />
+        !error && <ActivitySkeleton />
       ) : (
         <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
           {!isReport && (
@@ -198,7 +201,7 @@ function ActivityTiles({ activity, onSelect, queue, selected }: Readonly<TilesPr
   const slowQueue = (queue?.oldestPendingAgeMs ?? 0) > SLOW_QUEUE_MS;
 
   return (
-    <div className="sw-grid sw-grid-cols-3 sw-gap-4 sw-mb-6">
+    <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 sw-gap-4 sw-mb-6">
       <StatTile
         color={MAGNITUDE_COLOR}
         delta={percentDelta(totalChange, true)}
@@ -363,7 +366,7 @@ function ActivityCharts({ activity }: Readonly<{ activity: OrganizationActivity 
       </ChartCard>
 
       <ChartCard
-        className="sw-col-span-6"
+        className="sw-col-span-12 sm:sw-col-span-6"
         description={translate('analytics.activity.targets.description')}
         title={translate('analytics.activity.targets')}
       >
@@ -379,7 +382,7 @@ function ActivityCharts({ activity }: Readonly<{ activity: OrganizationActivity 
       </ChartCard>
 
       <ChartCard
-        className="sw-col-span-6"
+        className="sw-col-span-12 sm:sw-col-span-6"
         description={translate('analytics.activity.task_types.description')}
         title={translate('analytics.activity.task_types')}
       >
@@ -416,5 +419,24 @@ function PullRequestAdoption({ activity }: Readonly<{ activity: OrganizationActi
         share,
       )}
     </Text>
+  );
+}
+
+/** The six activity tiles, the two timelines and the two breakdowns, while they load. */
+function ActivitySkeleton() {
+  return (
+    <DashboardSkeleton>
+      <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 sw-gap-4 sw-mb-6">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <SkeletonBlock key={i} style={{ height: 132 }} />
+        ))}
+      </div>
+      <div className="sw-grid sw-grid-cols-12 sw-gap-6">
+        <SkeletonBlock className="sw-col-span-12" style={{ height: 320 }} />
+        <SkeletonBlock className="sw-col-span-12" style={{ height: 320 }} />
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-6" style={{ height: 280 }} />
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-6" style={{ height: 280 }} />
+      </div>
+    </DashboardSkeleton>
   );
 }

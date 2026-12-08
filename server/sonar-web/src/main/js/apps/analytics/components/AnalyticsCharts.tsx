@@ -121,7 +121,10 @@ export default function AnalyticsCharts(props: Readonly<Props>) {
         </Text>
       )}
       <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-8">
-        <ChartCard className="sw-col-span-4" title={translate('analytics.chart.quality_gate')}>
+        <ChartCard
+          className="sw-col-span-12 sm:sw-col-span-4"
+          title={translate('analytics.chart.quality_gate')}
+        >
           <Donut
             centerLabel={translate('analytics.chart.pass_rate_label')}
             centerValue={
@@ -148,7 +151,7 @@ export default function AnalyticsCharts(props: Readonly<Props>) {
 
         <ChartCard
           action={viewIssues}
-          className="sw-col-span-8"
+          className="sw-col-span-12 sm:sw-col-span-8"
           description={translate('analytics.chart.top_projects.description')}
           loading={loadingIssues}
           title={translate('analytics.chart.top_projects')}
@@ -179,7 +182,7 @@ export default function AnalyticsCharts(props: Readonly<Props>) {
         </ChartCard>
 
         <ChartCard
-          className="sw-col-span-6"
+          className="sw-col-span-12 sm:sw-col-span-6"
           loading={loadingTasks}
           title={translate('analytics.chart.background_tasks')}
         >
@@ -208,7 +211,10 @@ export default function AnalyticsCharts(props: Readonly<Props>) {
           />
         </ChartCard>
 
-        <ChartCard className="sw-col-span-6" title={translate('analytics.chart.analysis_age')}>
+        <ChartCard
+          className="sw-col-span-12 sm:sw-col-span-6"
+          title={translate('analytics.chart.analysis_age')}
+        >
           <BarList
             items={RECENCY_BUCKETS.map((bucket) => ({
               color: MAGNITUDE_COLOR,

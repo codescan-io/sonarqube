@@ -21,15 +21,18 @@
 import { format, subDays } from 'date-fns';
 import * as React from 'react';
 import { AnalyticsInterval } from '../../api/analytics';
+import { useRetry } from './components/DashboardStates';
 
 /**
  * Loads data again whenever a dependency changes. The previous data stays while the next loads, so panels dim instead of
- * jumping; a load that a newer one replaced is ignored.
+ * jumping; a load that a newer one replaced is ignored. {@code reload} loads again with the same dependencies, after a
+ * failure.
  */
 export function useLoaded<T>(load: () => Promise<T>, deps: React.DependencyList) {
   const [data, setData] = React.useState<T>();
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
+  const [attempt, reload] = useRetry();
 
   React.useEffect(() => {
     let active = true;
@@ -53,9 +56,9 @@ export function useLoaded<T>(load: () => Promise<T>, deps: React.DependencyList)
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller lists what the load depends on
-  }, deps);
+  }, [...deps, attempt]);
 
-  return { data, error, loading };
+  return { data, error, loading, reload };
 }
 
 /** The last {@code days} days up to today, in the browser's time zone, with day buckets up to a month and weeks after. */

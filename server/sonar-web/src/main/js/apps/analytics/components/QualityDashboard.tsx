@@ -28,7 +28,7 @@ import {
 } from '@sonarsource/echoes-react';
 import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ContentCell, FlagMessage, NumericalCell, Spinner, Table, TableRow } from '~design-system';
+import { ContentCell, NumericalCell, Table, TableRow } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import {
@@ -52,6 +52,7 @@ import BarList from './charts/BarList';
 import ChartCard from './charts/ChartCard';
 import { HOTSPOT_COLOR, MAGNITUDE_COLOR, STATUS_COLORS, tint } from './charts/colors';
 import { toDelta } from './charts/Delta';
+import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
 import FindingsBreakdown from './FindingsBreakdown';
 import SecurityRemediationPanel from './SecurityRemediationPanel';
@@ -148,6 +149,7 @@ export default function QualityDashboard({ organization, period }: Readonly<Prop
   const [data, setData] = React.useState<RiskData>();
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
+  const [attempt, retry] = useRetry();
 
   React.useEffect(() => {
     let active = true;
@@ -170,18 +172,20 @@ export default function QualityDashboard({ organization, period }: Readonly<Prop
     return () => {
       active = false;
     };
-  }, [organization, period]);
+  }, [organization, period, attempt]);
 
   return (
     <>
       {error && (
-        <FlagMessage className="sw-mb-4" variant="error">
-          {translate('analytics.load_error')}
-        </FlagMessage>
+        <LoadError
+          message={translate('analytics.risk.load_error')}
+          onRetry={retry}
+          retrying={loading}
+        />
       )}
 
       {data === undefined ? (
-        <Spinner loading={loading} />
+        loading && <RiskSkeleton />
       ) : (
         <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
           <RiskTiles data={data} organization={organization} />
@@ -224,7 +228,7 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
   const hotspots = countOf(data.matrix, 'SECURITY_HOTSPOT');
 
   return (
-    <div className="sw-grid sw-grid-cols-4 sw-gap-4 sw-mb-6">
+    <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-4 sw-gap-4 sw-mb-6">
       <StatTile
         color={MAGNITUDE_COLOR}
         delta={change(last?.openIssues, first?.openIssues)}
@@ -265,6 +269,7 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
         footnote={translate('analytics.risk.hotspots.footnote')}
         icon={<IconSecurityFinding />}
         label={translate('analytics.risk.hotspots')}
+        trend={data.trend.map(({ byType }) => byType?.SECURITY_HOTSPOT)}
       >
         {integer(hotspots)}
       </StatTile>
@@ -321,7 +326,7 @@ function RootCauseCharts({
             getTable={() => counted(data.rules, translate('analytics.quality.rule'))}
           />
         }
-        className="sw-col-span-7"
+        className="sw-col-span-12 sm:sw-col-span-7"
         description={translate('analytics.quality.top_rules.description')}
         title={translate('analytics.quality.top_rules')}
       >
@@ -349,7 +354,7 @@ function RootCauseCharts({
             getTable={() => counted(data.languages, translate('analytics.risk.technology'))}
           />
         }
-        className="sw-col-span-5"
+        className="sw-col-span-12 sm:sw-col-span-5"
         description={translate('analytics.quality.languages.description')}
         title={translate('analytics.quality.languages')}
       >
@@ -502,3 +507,22 @@ function RootCauses({ organization }: Readonly<{ organization: string }>) {
 }
 
 const ROOT_CAUSE_COLUMNS = ['46%', '26%', '14%', '14%'];
+
+/** The shape of the tab while it loads: the four tiles, then the breakdown and remediation charts. */
+function RiskSkeleton() {
+  return (
+    <DashboardSkeleton>
+      <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-4 sw-gap-4 sw-mb-6">
+        {[0, 1, 2, 3].map((i) => (
+          <SkeletonBlock key={i} style={{ height: 132 }} />
+        ))}
+      </div>
+      <SkeletonBlock className="sw-mb-6" style={{ height: 360 }} />
+      <SkeletonBlock className="sw-mb-6" style={{ height: 320 }} />
+      <div className="sw-grid sw-grid-cols-12 sw-gap-6">
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-7" style={{ height: 280 }} />
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-5" style={{ height: 280 }} />
+      </div>
+    </DashboardSkeleton>
+  );
+}

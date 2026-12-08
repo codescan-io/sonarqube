@@ -31,10 +31,8 @@ import * as React from 'react';
 import {
   Card,
   ContentCell,
-  FlagMessage,
   Link,
   NumericalCell,
-  Spinner,
   Table,
   TableRow,
   ToggleButton,
@@ -63,6 +61,7 @@ import {
   DRILLDOWN_TASK_QUERIES,
   formatDuration,
 } from '../activity';
+import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
 
 interface Props {
   drilldown: Drilldown;
@@ -86,7 +85,9 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
   const [analyzed, setAnalyzed] = React.useState(true);
   const [page, setPage] = React.useState<Page>();
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState(false);
+  // Which load failed decides what a retry does: start over, or fetch the next page again.
+  const [failed, setFailed] = React.useState<'first' | 'more'>();
+  const [attempt, retryFirst] = useRetry();
 
   const fetchPage = React.useCallback(
     (p: number): Promise<Page> => {
@@ -110,7 +111,7 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
   React.useEffect(() => {
     let active = true;
     setLoading(true);
-    setError(false);
+    setFailed(undefined);
     fetchPage(1).then(
       (result) => {
         if (active) {
@@ -120,7 +121,7 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
       },
       () => {
         if (active) {
-          setError(true);
+          setFailed('first');
           setLoading(false);
         }
       },
@@ -128,13 +129,14 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
     return () => {
       active = false;
     };
-  }, [fetchPage]);
+  }, [fetchPage, attempt]);
 
   const loadMore = () => {
     if (!page) {
       return;
     }
     setLoading(true);
+    setFailed(undefined);
     fetchPage(page.paging.pageIndex + 1).then(
       (next) => {
         setPage(
@@ -148,7 +150,7 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
         setLoading(false);
       },
       () => {
-        setError(true);
+        setFailed('more');
         setLoading(false);
       },
     );
@@ -190,14 +192,20 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
         </div>
       )}
 
-      {error && (
-        <FlagMessage className="sw-mb-4" variant="error">
-          {translate('analytics.load_error')}
-        </FlagMessage>
+      {failed && (
+        <LoadError
+          message={translate('analytics.activity.drilldown.load_error')}
+          onRetry={failed === 'more' ? loadMore : retryFirst}
+          retrying={loading}
+        />
       )}
 
       {page === undefined ? (
-        <Spinner loading={loading} />
+        !failed && (
+          <DashboardSkeleton>
+            <SkeletonBlock style={{ height: 240 }} />
+          </DashboardSkeleton>
+        )
       ) : (
         <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
           {page.rows.length === 0 && (

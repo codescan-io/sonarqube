@@ -39,7 +39,6 @@ import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.rule.RuleDto;
 import org.sonar.db.user.UserDto;
 import org.sonar.server.exceptions.ForbiddenException;
-import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -159,10 +158,12 @@ class IssueAuditActionIT {
   }
 
   @Test
-  void fail_when_user_is_unknown() {
-    TestRequest request = call().setParam("user", "nobody");
+  void unknown_user_lists_no_change_rather_than_telling_the_login_does_not_exist() {
+    String json = call().setParam("user", "nobody").execute().getInput();
 
-    assertThatThrownBy(request::execute).isInstanceOf(NotFoundException.class);
+    assertJson(json).isSimilarTo("""
+      {"paging": {"total": 0}, "changes": [], "users": []}
+      """);
   }
 
   @Test

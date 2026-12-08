@@ -18,8 +18,8 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { IconProject } from '@sonarsource/echoes-react';
 import * as React from 'react';
-import { FlagMessage, Spinner } from '~design-system';
 import { translate } from '../../../helpers/l10n';
 import { useOverviewData } from '../useOverviewData';
 import { AnalyticsFilterState, AnalyticsProject, DEFAULT_FILTERS, filterProjects } from '../utils';
@@ -27,6 +27,7 @@ import AnalyticsCharts, { ProjectDimension } from './AnalyticsCharts';
 import AnalyticsFilters from './AnalyticsFilters';
 import AnalyticsSummary from './AnalyticsSummary';
 import AnalyticsTable from './AnalyticsTable';
+import { DashboardEmpty, DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
 import ProjectScorecard from './ProjectScorecard';
 import TeamLeaderboard from './TeamLeaderboard';
 
@@ -44,6 +45,8 @@ export default function AnalyticsDashboard({ organization }: Readonly<Props>) {
     loadingTasks,
     matrices,
     projects,
+    projectsFailed,
+    reload,
     taskStatuses,
     totalProjects,
   } = useOverviewData(organization);
@@ -65,15 +68,32 @@ export default function AnalyticsDashboard({ organization }: Readonly<Props>) {
   const selectedProjects = React.useMemo(() => projectsIgnoring(), [projectsIgnoring]);
 
   if (loadingProjects) {
-    return <Spinner />;
+    return <ProjectsSkeleton />;
+  }
+
+  if (projectsFailed) {
+    return <LoadError message={translate('analytics.projects.load_error')} onRetry={reload} />;
+  }
+
+  if (totalProjects === 0) {
+    return (
+      <DashboardEmpty
+        description={translate('analytics.projects.empty.description')}
+        icon={<IconProject />}
+        title={translate('analytics.projects.empty.title')}
+      />
+    );
   }
 
   return (
     <>
       {error && (
-        <FlagMessage className="sw-mb-4" variant="error">
-          {translate('analytics.load_error')}
-        </FlagMessage>
+        // The projects are there; only their issues or background tasks are missing.
+        <LoadError
+          message={translate('analytics.projects.partial_load_error')}
+          onRetry={reload}
+          retrying={loadingIssues || loadingTasks}
+        />
       )}
 
       <AnalyticsFilters
@@ -138,5 +158,26 @@ export default function AnalyticsDashboard({ organization }: Readonly<Props>) {
         />
       )}
     </>
+  );
+}
+
+/** The shape of the tab while the project list loads: filters, tiles, two rows of charts, the table. */
+function ProjectsSkeleton() {
+  return (
+    <DashboardSkeleton>
+      <SkeletonBlock className="sw-mb-6" style={{ height: 40 }} />
+      <div className="sw-grid sw-grid-cols-3 sm:sw-grid-cols-5 sw-gap-4 sw-mb-6">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <SkeletonBlock key={i} style={{ height: 104 }} />
+        ))}
+      </div>
+      <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-8">
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-4" style={{ height: 320 }} />
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-8" style={{ height: 320 }} />
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-6" style={{ height: 280 }} />
+        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-6" style={{ height: 280 }} />
+      </div>
+      <SkeletonBlock style={{ height: 400 }} />
+    </DashboardSkeleton>
   );
 }

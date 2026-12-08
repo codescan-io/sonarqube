@@ -68,7 +68,7 @@ export default function AnalyticsSummary(props: Readonly<Props>) {
   ).length;
 
   return (
-    <div className="sw-grid sw-grid-cols-5 sw-gap-4 sw-mb-6">
+    <div className="sw-grid sw-grid-cols-3 sm:sw-grid-cols-5 sw-gap-4 sw-mb-6">
       <StatTile
         color={MAGNITUDE_COLOR}
         footnote={
