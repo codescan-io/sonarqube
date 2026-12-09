@@ -56,6 +56,7 @@ public class ProjectsAction implements AnalyticsWsAction {
       .setDescription("Projects of the organization with their analyses in a period, most analyzed first. " +
         "With analyzed=false, the projects with no analysis in the period instead, with the date of their latest analysis " +
         "when the platform still has it.<br/>" +
+        AnalyticsJson.PAGING_LIMIT_NOTE +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
       .setInternal(true)

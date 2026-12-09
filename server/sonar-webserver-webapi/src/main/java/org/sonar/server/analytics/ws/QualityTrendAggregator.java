@@ -19,12 +19,18 @@
  */
 package org.sonar.server.analytics.ws;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import javax.annotation.CheckForNull;
+import javax.annotation.Nullable;
 import org.apache.ibatis.session.ResultContext;
 import org.apache.ibatis.session.ResultHandler;
 import org.sonar.api.rule.Severity;
@@ -61,9 +67,19 @@ class QualityTrendAggregator implements ResultHandler<MainBranchMeasureHistoryDt
   static final List<String> TYPE_METRIC_KEYS = List.of(BUGS_KEY, VULNERABILITIES_KEY, CODE_SMELLS_KEY, SECURITY_HOTSPOTS_KEY);
   static final List<String> TYPES = List.of("BUG", "VULNERABILITY", "CODE_SMELL", "SECURITY_HOTSPOT");
 
+  /** Deprecated in the plugin API in favor of per-quality metrics without a severity breakdown, so referred to by its key. */
+  static final String SECURITY_ISSUES_KEY = "security_issues";
+  /**
+   * Severities of the issues with a security impact, most severe first, as {@link Point#securityBySeverity()} lists them. They
+   * come from the {@code security_issues} measure, which analyses store since 10.6: earlier analyses have no breakdown.
+   */
+  static final List<String> SECURITY_SEVERITIES = List.of("BLOCKER", "HIGH", "MEDIUM", "LOW", "INFO");
+  /** A project has a secure posture while it has no open security issue of these severities. */
+  static final int SECURE_POSTURE_SEVERITIES = 2;
+
   static final List<String> METRIC_KEYS = Stream.of(
     List.of(ALERT_STATUS_KEY, VIOLATIONS_KEY, TECHNICAL_DEBT_KEY, RELIABILITY_REMEDIATION_EFFORT_KEY, SECURITY_REMEDIATION_EFFORT_KEY,
-      ACCEPTED_ISSUES_KEY, FALSE_POSITIVE_ISSUES_KEY),
+      ACCEPTED_ISSUES_KEY, FALSE_POSITIVE_ISSUES_KEY, SECURITY_ISSUES_KEY),
     SEVERITY_METRIC_KEYS, TYPE_METRIC_KEYS).flatMap(List::stream).distinct().toList();
 
   /** How far before the period analyses are read, so projects analyzed rarely still have a state at its start. */
@@ -91,26 +107,47 @@ class QualityTrendAggregator implements ResultHandler<MainBranchMeasureHistoryDt
       return;
     }
     ProjectState state = states.computeIfAbsent(measure.getProjectUuid(), k -> new ProjectState());
-    Double value = measure.getValue();
+    long value = longOf(measure.getValue());
     switch (measure.getMetricKey()) {
       case ALERT_STATUS_KEY -> state.qualityGate = measure.getTextValue();
-      case VIOLATIONS_KEY -> state.issues = value == null ? 0 : value.longValue();
-      case ACCEPTED_ISSUES_KEY -> state.accepted = value == null ? 0 : value.longValue();
-      case FALSE_POSITIVE_ISSUES_KEY -> state.falsePositives = value == null ? 0 : value.longValue();
-      case TECHNICAL_DEBT_KEY -> state.maintainabilityEffort = value == null ? 0 : value.longValue();
-      case RELIABILITY_REMEDIATION_EFFORT_KEY -> state.reliabilityEffort = value == null ? 0 : value.longValue();
-      case SECURITY_REMEDIATION_EFFORT_KEY -> state.securityEffort = value == null ? 0 : value.longValue();
-      default -> {
-        int severity = SEVERITY_METRIC_KEYS.indexOf(measure.getMetricKey());
-        int type = TYPE_METRIC_KEYS.indexOf(measure.getMetricKey());
-        long count = value == null ? 0 : value.longValue();
-        if (severity >= 0) {
-          state.bySeverity[severity] = count;
-        }
-        if (type >= 0) {
-          state.byType[type] = count;
-        }
+      case VIOLATIONS_KEY -> state.issues = value;
+      case ACCEPTED_ISSUES_KEY -> state.accepted = value;
+      case FALSE_POSITIVE_ISSUES_KEY -> state.falsePositives = value;
+      case TECHNICAL_DEBT_KEY -> state.maintainabilityEffort = value;
+      case RELIABILITY_REMEDIATION_EFFORT_KEY -> state.reliabilityEffort = value;
+      case SECURITY_REMEDIATION_EFFORT_KEY -> state.securityEffort = value;
+      case SECURITY_ISSUES_KEY -> state.securityBySeverity = parseSecurityIssues(measure.getTextValue());
+      default -> state.setCount(measure.getMetricKey(), value);
+    }
+  }
+
+  private static long longOf(@Nullable Double value) {
+    return value == null ? 0 : value.longValue();
+  }
+
+  /**
+   * Open security issues by severity from a {@code security_issues} measure, e.g. {@code {"total":3,"HIGH":1,"LOW":2}}; a
+   * severity it does not list has none. Null when the measure cannot be read, so the project counts as without a breakdown.
+   */
+  @CheckForNull
+  static long[] parseSecurityIssues(@CheckForNull String json) {
+    if (json == null || json.isBlank()) {
+      return null;
+    }
+    try {
+      JsonElement parsed = JsonParser.parseString(json);
+      if (!parsed.isJsonObject()) {
+        return null;
       }
+      JsonObject counts = parsed.getAsJsonObject();
+      long[] bySeverity = new long[SECURITY_SEVERITIES.size()];
+      for (int i = 0; i < bySeverity.length; i++) {
+        JsonElement count = counts.get(SECURITY_SEVERITIES.get(i));
+        bySeverity[i] = count == null || !count.isJsonPrimitive() ? 0 : Math.max(0, count.getAsLong());
+      }
+      return bySeverity;
+    } catch (JsonParseException | NumberFormatException | UnsupportedOperationException e) {
+      return null;
     }
   }
 
@@ -123,15 +160,27 @@ class QualityTrendAggregator implements ResultHandler<MainBranchMeasureHistoryDt
   }
 
   private Point snapshot() {
-    int passed = 0;
-    int failed = 0;
-    long issues = 0;
-    long accepted = 0;
-    long falsePositives = 0;
-    long[] bySeverity = new long[SEVERITY_METRIC_KEYS.size()];
-    long[] byType = new long[TYPE_METRIC_KEYS.size()];
-    long effort = 0;
-    for (ProjectState state : states.values()) {
+    Totals totals = new Totals();
+    states.values().forEach(totals::add);
+    return totals.toPoint(states.size());
+  }
+
+  /** The sums of every project's state at the end of a bucket. */
+  private static class Totals {
+    private int passed;
+    private int failed;
+    private long issues;
+    private long accepted;
+    private long falsePositives;
+    private long effort;
+    private final long[] bySeverity = new long[SEVERITY_METRIC_KEYS.size()];
+    private final long[] byType = new long[TYPE_METRIC_KEYS.size()];
+    private final long[] securityBySeverity = new long[SECURITY_SEVERITIES.size()];
+    private int securityProjects;
+    private int secureProjects;
+
+    void add(ProjectState state) {
+      addSecurity(state.securityBySeverity);
       if ("OK".equals(state.qualityGate)) {
         passed++;
       } else if ("ERROR".equals(state.qualityGate)) {
@@ -140,25 +189,51 @@ class QualityTrendAggregator implements ResultHandler<MainBranchMeasureHistoryDt
       issues += state.issues;
       accepted += state.accepted;
       falsePositives += state.falsePositives;
-      for (int i = 0; i < bySeverity.length; i++) {
-        bySeverity[i] += state.bySeverity[i];
-      }
-      for (int i = 0; i < byType.length; i++) {
-        byType[i] += state.byType[i];
-      }
       effort += state.maintainabilityEffort + state.reliabilityEffort + state.securityEffort;
+      addAll(bySeverity, state.bySeverity);
+      addAll(byType, state.byType);
     }
-    return new Point(states.size(), passed, failed, issues, effort, accepted, falsePositives, LongStream.of(bySeverity).boxed().toList(),
-      LongStream.of(byType).boxed().toList());
+
+    private void addSecurity(@Nullable long[] projectSecurity) {
+      if (projectSecurity == null) {
+        return;
+      }
+      securityProjects++;
+      addAll(securityBySeverity, projectSecurity);
+      long severe = LongStream.of(projectSecurity).limit(SECURE_POSTURE_SEVERITIES).sum();
+      if (severe == 0) {
+        secureProjects++;
+      }
+    }
+
+    private static void addAll(long[] sums, long[] values) {
+      for (int i = 0; i < sums.length; i++) {
+        sums[i] += values[i];
+      }
+    }
+
+    Point toPoint(int projects) {
+      return new Point(projects, passed, failed, issues, effort, accepted, falsePositives, boxed(bySeverity), boxed(byType),
+        boxed(securityBySeverity), securityProjects, secureProjects);
+    }
+
+    private static List<Long> boxed(long[] values) {
+      return LongStream.of(values).boxed().toList();
+    }
   }
 
   /**
    * @param remediationEffortMinutes time to fix every open issue, as the analysis estimates it
    * @param bySeverity open issues by severity, in the order of {@link #SEVERITIES}
    * @param byType open issues and hotspots to review by type, in the order of {@link #TYPES}
+   * @param securityBySeverity open issues with a security impact by severity, in the order of {@link #SECURITY_SEVERITIES}, of the
+   *   {@code securityProjects} that have the breakdown
+   * @param securityProjects projects whose latest analysis has the security breakdown
+   * @param secureProjects those of them with no open Blocker or High security issue
    */
   record Point(int projects, int passed, int failed, long openIssues, long remediationEffortMinutes, long acceptedIssues,
-    long falsePositiveIssues, List<Long> bySeverity, List<Long> byType) {
+    long falsePositiveIssues, List<Long> bySeverity, List<Long> byType, List<Long> securityBySeverity, int securityProjects,
+    int secureProjects) {
 
     long vulnerabilities() {
       return byType.get(TYPES.indexOf("VULNERABILITY"));
@@ -179,5 +254,19 @@ class QualityTrendAggregator implements ResultHandler<MainBranchMeasureHistoryDt
     private long maintainabilityEffort;
     private long reliabilityEffort;
     private long securityEffort;
+    /** Null until an analysis of the project has the breakdown. */
+    private long[] securityBySeverity;
+
+    /** A count by severity or by type, whichever the metric is. */
+    void setCount(String metricKey, long count) {
+      int severity = SEVERITY_METRIC_KEYS.indexOf(metricKey);
+      if (severity >= 0) {
+        bySeverity[severity] = count;
+      }
+      int type = TYPE_METRIC_KEYS.indexOf(metricKey);
+      if (type >= 0) {
+        byType[type] = count;
+      }
+    }
   }
 }

@@ -124,149 +124,187 @@ export default function PullRequestsPanel({ days, organization }: Readonly<Props
     return loading ? <div aria-busy="true" hidden /> : null;
   }
 
-  const integer = (value: number) => formatMeasure(value, MetricType.Integer);
-  const maxByType = Math.max(...data.byType.map((t) => t.pullRequestsAnalyzed), 1);
-  const maxByProject = Math.max(...rows.map((p) => p.pullRequestsAnalyzed), 1);
-
   return (
     <div className="sw-flex sw-flex-col sw-gap-6 sw-mb-8">
-      <ChartCard
-        description={translate('analytics.pr.by_type.description')}
+      <ByTypeCard data={data} loading={loading} onTypeChange={setType} type={type} />
+      <ByProjectCard
         loading={loading}
-        title={translate('analytics.pr.by_type')}
-      >
-        <Table
-          columnCount={TYPE_COLUMNS.length}
-          columnWidths={TYPE_COLUMNS}
-          header={
-            <TableRow>
-              <ContentCell>{translate('analytics.pr.project_type')}</ContentCell>
-              <NumericalCell>{translate('analytics.pr.projects_with_prs')}</NumericalCell>
-              <NumericalCell>{translate('analytics.pr.received')}</NumericalCell>
-              <NumericalCell>{translate('analytics.pr.analyzed')}</NumericalCell>
-              <NumericalCell>{translate('analytics.pr.analyses')}</NumericalCell>
-              <NumericalCell>{translate('analytics.pr.failed')}</NumericalCell>
-            </TableRow>
-          }
-        >
-          {data.byType.map((stats) => {
-            const selected = type === stats.type;
-            return (
-              <TableRow key={stats.type}>
-                <ContentCell>
-                  <TypeButton
-                    aria-pressed={selected}
-                    className={selected ? 'selected' : undefined}
-                    onClick={() => setType(selected ? undefined : stats.type)}
-                    type="button"
-                  >
-                    {projectTypeLabel(stats.type)}
-                  </TypeButton>
-                </ContentCell>
-                <NumericalCell>
-                  {translateWithParameters(
-                    'analytics.pr.x_of_y',
-                    integer(stats.projectsWithPullRequests),
-                    integer(stats.projects),
-                  )}
-                </NumericalCell>
-                <NumericalCell>
-                  {stats.type.startsWith('ci') ? '-' : integer(stats.pullRequestsReceived)}
-                </NumericalCell>
-                <NumericalCell>
-                  <InlineBar
-                    color={MAGNITUDE_COLOR}
-                    max={maxByType}
-                    value={stats.pullRequestsAnalyzed}
-                  />
-                </NumericalCell>
-                <NumericalCell>{integer(stats.analyses)}</NumericalCell>
-                <NumericalCell>{integer(stats.failedAnalyses + stats.failedJobs)}</NumericalCell>
-              </TableRow>
-            );
-          })}
-        </Table>
-        {data.byType.some((stats) => stats.type === SALESFORCE) && (
-          <Text as="p" className="sw-mt-3" isSubdued>
-            {translate('analytics.pr.salesforce_note')}
-          </Text>
-        )}
-      </ChartCard>
-
-      <ChartCard
-        description={
-          type
-            ? translateWithParameters('analytics.pr.by_project.filtered', projectTypeLabel(type))
-            : translate('analytics.pr.by_project.description')
-        }
-        loading={loading}
-        title={translate('analytics.pr.by_project')}
-      >
-        {rows.length === 0 ? (
-          <Text isSubdued>{translate('analytics.pr.none')}</Text>
-        ) : (
-          <>
-            <Table
-              columnCount={PROJECT_COLUMNS.length}
-              columnWidths={PROJECT_COLUMNS}
-              header={
-                <TableRow>
-                  <ContentCell>{translate('analytics.table.project')}</ContentCell>
-                  <ContentCell>{translate('analytics.pr.project_type')}</ContentCell>
-                  <NumericalCell>{translate('analytics.pr.received')}</NumericalCell>
-                  <NumericalCell>{translate('analytics.pr.analyzed')}</NumericalCell>
-                  <NumericalCell>{translate('analytics.pr.analyses')}</NumericalCell>
-                  <NumericalCell>{translate('analytics.pr.failed')}</NumericalCell>
-                  <NumericalCell>{translate('analytics.pr.last_analysis')}</NumericalCell>
-                </TableRow>
-              }
-            >
-              {rows.map((project) => (
-                <TableRow key={project.projectKey}>
-                  <ContentCell>
-                    <Link to={pullRequestsUrl(project.projectKey)}>
-                      {project.projectName ?? project.projectKey}
-                    </Link>
-                  </ContentCell>
-                  <ContentCell>{projectTypeLabel(project.type)}</ContentCell>
-                  <NumericalCell>
-                    {project.type.startsWith('ci') ? '-' : integer(project.pullRequestsReceived)}
-                  </NumericalCell>
-                  <NumericalCell>
-                    <InlineBar
-                      color={MAGNITUDE_COLOR}
-                      max={maxByProject}
-                      value={project.pullRequestsAnalyzed}
-                    />
-                  </NumericalCell>
-                  <NumericalCell>{integer(project.analyses)}</NumericalCell>
-                  <NumericalCell>
-                    {integer(project.failedAnalyses + project.failedJobs)}
-                  </NumericalCell>
-                  <NumericalCell className="sw-whitespace-nowrap">
-                    {project.lastAnalysisAt ? (
-                      <DateTimeFormatter date={project.lastAnalysisAt} short />
-                    ) : (
-                      '-'
-                    )}
-                  </NumericalCell>
-                </TableRow>
-              ))}
-            </Table>
-            <div className="sw-flex sw-items-center sw-justify-center sw-gap-4 sw-mt-4">
-              <Text isSubdued>
-                {translateWithParameters('x_of_y_shown', rows.length, data.total)}
-              </Text>
-              {!isReport && rows.length < data.total && (
-                <Button isDisabled={loading} onClick={loadMore}>
-                  {translate('analytics.table.show_more')}
-                </Button>
-              )}
-            </div>
-          </>
-        )}
-      </ChartCard>
+        onLoadMore={isReport ? undefined : loadMore}
+        rows={rows}
+        total={data.total}
+        type={type}
+      />
     </div>
+  );
+}
+
+const integer = (value: number) => formatMeasure(value, MetricType.Integer);
+
+/** Pull requests received, which projects scanned from the customer's own CI do not report. */
+function receivedLabel(stats: { pullRequestsReceived: number; type: string }) {
+  return stats.type.startsWith('ci') ? '-' : integer(stats.pullRequestsReceived);
+}
+
+/** Pull requests by kind of project, each kind filtering the projects below. */
+function ByTypeCard({
+  data,
+  loading,
+  onTypeChange,
+  type,
+}: Readonly<{
+  data: PullRequestAnalytics;
+  loading: boolean;
+  onTypeChange: (type: string | undefined) => void;
+  type?: string;
+}>) {
+  const maxByType = Math.max(...data.byType.map((t) => t.pullRequestsAnalyzed), 1);
+  return (
+    <ChartCard
+      description={translate('analytics.pr.by_type.description')}
+      loading={loading}
+      title={translate('analytics.pr.by_type')}
+    >
+      <Table
+        columnCount={TYPE_COLUMNS.length}
+        columnWidths={TYPE_COLUMNS}
+        header={
+          <TableRow>
+            <ContentCell>{translate('analytics.pr.project_type')}</ContentCell>
+            <NumericalCell>{translate('analytics.pr.projects_with_prs')}</NumericalCell>
+            <NumericalCell>{translate('analytics.pr.received')}</NumericalCell>
+            <NumericalCell>{translate('analytics.pr.analyzed')}</NumericalCell>
+            <NumericalCell>{translate('analytics.pr.analyses')}</NumericalCell>
+            <NumericalCell>{translate('analytics.pr.failed')}</NumericalCell>
+          </TableRow>
+        }
+      >
+        {data.byType.map((stats) => {
+          const selected = type === stats.type;
+          return (
+            <TableRow key={stats.type}>
+              <ContentCell>
+                <TypeButton
+                  aria-pressed={selected}
+                  className={selected ? 'selected' : undefined}
+                  onClick={() => onTypeChange(selected ? undefined : stats.type)}
+                  type="button"
+                >
+                  {projectTypeLabel(stats.type)}
+                </TypeButton>
+              </ContentCell>
+              <NumericalCell>
+                {translateWithParameters(
+                  'analytics.pr.x_of_y',
+                  integer(stats.projectsWithPullRequests),
+                  integer(stats.projects),
+                )}
+              </NumericalCell>
+              <NumericalCell>{receivedLabel(stats)}</NumericalCell>
+              <NumericalCell>
+                <InlineBar
+                  color={MAGNITUDE_COLOR}
+                  max={maxByType}
+                  value={stats.pullRequestsAnalyzed}
+                />
+              </NumericalCell>
+              <NumericalCell>{integer(stats.analyses)}</NumericalCell>
+              <NumericalCell>{integer(stats.failedAnalyses + stats.failedJobs)}</NumericalCell>
+            </TableRow>
+          );
+        })}
+      </Table>
+      {data.byType.some((stats) => stats.type === SALESFORCE) && (
+        <Text as="p" className="sw-mt-3" isSubdued>
+          {translate('analytics.pr.salesforce_note')}
+        </Text>
+      )}
+    </ChartCard>
+  );
+}
+
+/** Pull requests by project, of the kind picked above if any, loaded a page at a time. */
+function ByProjectCard({
+  loading,
+  onLoadMore,
+  rows,
+  total,
+  type,
+}: Readonly<{
+  loading: boolean;
+  /** Loads the next page; none in the PDF, which shows the first page only. */
+  onLoadMore?: () => void;
+  rows: PullRequestProjectStats[];
+  total: number;
+  type?: string;
+}>) {
+  const maxByProject = Math.max(...rows.map((p) => p.pullRequestsAnalyzed), 1);
+  return (
+    <ChartCard
+      description={
+        type
+          ? translateWithParameters('analytics.pr.by_project.filtered', projectTypeLabel(type))
+          : translate('analytics.pr.by_project.description')
+      }
+      loading={loading}
+      title={translate('analytics.pr.by_project')}
+    >
+      {rows.length === 0 ? (
+        <Text isSubdued>{translate('analytics.pr.none')}</Text>
+      ) : (
+        <>
+          <Table
+            columnCount={PROJECT_COLUMNS.length}
+            columnWidths={PROJECT_COLUMNS}
+            header={
+              <TableRow>
+                <ContentCell>{translate('analytics.table.project')}</ContentCell>
+                <ContentCell>{translate('analytics.pr.project_type')}</ContentCell>
+                <NumericalCell>{translate('analytics.pr.received')}</NumericalCell>
+                <NumericalCell>{translate('analytics.pr.analyzed')}</NumericalCell>
+                <NumericalCell>{translate('analytics.pr.analyses')}</NumericalCell>
+                <NumericalCell>{translate('analytics.pr.failed')}</NumericalCell>
+                <NumericalCell>{translate('analytics.pr.last_analysis')}</NumericalCell>
+              </TableRow>
+            }
+          >
+            {rows.map((project) => (
+              <ProjectRow key={project.projectKey} max={maxByProject} project={project} />
+            ))}
+          </Table>
+          <div className="sw-flex sw-items-center sw-justify-center sw-gap-4 sw-mt-4">
+            <Text isSubdued>{translateWithParameters('x_of_y_shown', rows.length, total)}</Text>
+            {onLoadMore && rows.length < total && (
+              <Button isDisabled={loading} onClick={onLoadMore}>
+                {translate('analytics.table.show_more')}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+    </ChartCard>
+  );
+}
+
+/** A project's pull requests, its name opening its pull request list. */
+function ProjectRow({ max, project }: Readonly<{ max: number; project: PullRequestProjectStats }>) {
+  return (
+    <TableRow>
+      <ContentCell>
+        <Link to={pullRequestsUrl(project.projectKey)}>
+          {project.projectName ?? project.projectKey}
+        </Link>
+      </ContentCell>
+      <ContentCell>{projectTypeLabel(project.type)}</ContentCell>
+      <NumericalCell>{receivedLabel(project)}</NumericalCell>
+      <NumericalCell>
+        <InlineBar color={MAGNITUDE_COLOR} max={max} value={project.pullRequestsAnalyzed} />
+      </NumericalCell>
+      <NumericalCell>{integer(project.analyses)}</NumericalCell>
+      <NumericalCell>{integer(project.failedAnalyses + project.failedJobs)}</NumericalCell>
+      <NumericalCell className="sw-whitespace-nowrap">
+        {project.lastAnalysisAt ? <DateTimeFormatter date={project.lastAnalysisAt} short /> : '-'}
+      </NumericalCell>
+    </TableRow>
   );
 }
 

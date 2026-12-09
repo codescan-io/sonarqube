@@ -66,13 +66,13 @@ export default function ExceptionGovernancePanel({
   );
 
   const exportAll = async () => {
-    const { items } = await fetchAllPages((p, ps) =>
+    const { items, truncated } = await fetchAllPages((p, ps) =>
       getExceptions({ organization, statuses, p, ps }).then((r) => ({
         items: r.exceptions,
         paging: r.paging,
       })),
     );
-    return exceptionsTable(items);
+    return { ...exceptionsTable(items), truncated };
   };
 
   if (data === undefined) {
@@ -88,6 +88,7 @@ export default function ExceptionGovernancePanel({
         <StatTile
           color={MAGNITUDE_COLOR}
           icon={<IconCheckCircle />}
+          info={translate('analytics.governance.exceptions.accepted.info')}
           label={translate('issue.issue_status.ACCEPTED')}
         >
           {integer(summary.accepted)}
@@ -95,6 +96,7 @@ export default function ExceptionGovernancePanel({
         <StatTile
           color={MAGNITUDE_COLOR}
           icon={<IconCheckCircle />}
+          info={translate('analytics.governance.exceptions.false_positive.info')}
           label={translate('issue.issue_status.FALSE_POSITIVE')}
         >
           {integer(summary.falsePositive)}
@@ -103,6 +105,7 @@ export default function ExceptionGovernancePanel({
           color={STATUS_COLORS.warning}
           footnote={translate('analytics.governance.exceptions.without_expiry.footnote')}
           icon={<IconCalendar />}
+          info={translate('analytics.governance.exceptions.without_expiry.info')}
           label={translate('analytics.governance.exceptions.without_expiry')}
         >
           {integer(summary.withoutExpiry)}
@@ -110,6 +113,10 @@ export default function ExceptionGovernancePanel({
         <StatTile
           color={STATUS_COLORS.warning}
           icon={<IconWarning />}
+          info={translateWithParameters(
+            'analytics.governance.exceptions.expiring.info',
+            summary.soonDays,
+          )}
           label={translateWithParameters(
             'analytics.governance.exceptions.expiring',
             summary.soonDays,
@@ -120,6 +127,7 @@ export default function ExceptionGovernancePanel({
         <StatTile
           color={STATUS_COLORS.danger}
           icon={<IconError />}
+          info={translate('analytics.governance.exceptions.expired.info')}
           label={translate('analytics.governance.exceptions.expired')}
         >
           {integer(summary.expired)}
@@ -128,6 +136,7 @@ export default function ExceptionGovernancePanel({
           color={STATUS_COLORS.danger}
           footnote={translate('analytics.governance.exceptions.awaiting_review.footnote')}
           icon={<IconSecurityFinding />}
+          info={translate('analytics.governance.exceptions.awaiting_review.info')}
           label={translate('analytics.governance.exceptions.awaiting_review')}
         >
           {integer(summary.hotspotsToReview + summary.expired)}
@@ -171,6 +180,7 @@ export default function ExceptionGovernancePanel({
           }}
           page={page}
           pageSize={pageSize}
+          serverPaged
           total={data.paging.total}
         />
       </ChartCard>

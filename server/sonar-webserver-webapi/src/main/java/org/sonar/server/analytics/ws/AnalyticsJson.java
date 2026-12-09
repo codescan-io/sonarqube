@@ -28,12 +28,20 @@ import org.sonar.db.ce.AnalyticsTaskDto;
 import org.sonar.server.analytics.ws.ActivityAggregator.Target;
 
 import static org.sonar.api.utils.DateUtils.formatDateTime;
+import static org.sonar.server.exceptions.BadRequestException.checkRequest;
 
 /** JSON pieces shared by the drill-down actions. */
 class AnalyticsJson {
 
   static final int DEFAULT_PAGE_SIZE = 20;
   static final int MAX_PAGE_SIZE = 100;
+  /**
+   * Deepest row a paged list reaches. A deep OFFSET makes the database read and drop every row before it, so on a large
+   * organization a request for page 50,000 would be as costly as reading the whole list; exports stop at this too.
+   */
+  static final int MAX_RESULTS = 10_000;
+  /** Tells API clients about {@link #MAX_RESULTS}, in the description of every paged action. */
+  static final String PAGING_LIMIT_NOTE = "Only the first 10,000 results can be paged through.<br/>";
 
   private AnalyticsJson() {
     // static only
@@ -44,8 +52,11 @@ class AnalyticsJson {
   }
 
   static Pagination pagination(Request request) {
-    return Pagination.forPage(request.mandatoryParamAsInt(WebService.Param.PAGE))
-      .andSize(request.mandatoryParamAsInt(WebService.Param.PAGE_SIZE));
+    int page = request.mandatoryParamAsInt(WebService.Param.PAGE);
+    int pageSize = request.mandatoryParamAsInt(WebService.Param.PAGE_SIZE);
+    checkRequest((long) page * pageSize <= MAX_RESULTS, "Can return only the first %s results. %sth result asked.",
+      MAX_RESULTS, (long) page * pageSize);
+    return Pagination.forPage(page).andSize(pageSize);
   }
 
   static void writePaging(JsonWriter json, Pagination pagination, int total) {

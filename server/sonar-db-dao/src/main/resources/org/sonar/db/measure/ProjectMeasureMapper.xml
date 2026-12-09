@@ -103,6 +103,21 @@
       and s.status = 'P'
       and s.created_at &gt;= #{fromDate,jdbcType=BIGINT}
       and s.created_at &lt; #{toDate,jdbcType=BIGINT}
+      <!-- before the period, only the latest value of each metric of each branch: the earlier ones would be replayed and
+           overwritten. Per metric, not per analysis, so a metric the last analysis did not save keeps its earlier value,
+           as replaying every analysis would. -->
+      and (
+        s.created_at &gt;= #{periodStart,jdbcType=BIGINT}
+        or s.created_at = (
+          select max(s2.created_at) from snapshots s2
+          inner join project_measures pm2 on pm2.analysis_uuid = s2.uuid and pm2.component_uuid = s2.root_component_uuid
+          where s2.root_component_uuid = s.root_component_uuid
+            and s2.status = 'P'
+            and s2.created_at &gt;= #{fromDate,jdbcType=BIGINT}
+            and s2.created_at &lt; #{periodStart,jdbcType=BIGINT}
+            and pm2.metric_uuid = pm.metric_uuid
+        )
+      )
       and m.name in
       <foreach collection="metricKeys" open="(" close=")" item="metricKey" separator=",">
         #{metricKey,jdbcType=VARCHAR}

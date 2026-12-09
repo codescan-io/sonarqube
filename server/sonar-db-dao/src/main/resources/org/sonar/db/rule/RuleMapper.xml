@@ -847,12 +847,14 @@
       r.status &lt;&gt; 'REMOVED'
       and (
         r.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
-        or exists (
-          select 1
+        <!-- the organization's issues are read once, not once per custom rule of the instance -->
+        or r.uuid in (
+          select i.rule_uuid
           from issues i
           inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
           inner join projects p on p.uuid = pb.project_uuid
-          where i.rule_uuid = r.uuid and p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+          inner join rules ir on ir.uuid = i.rule_uuid and ir.template_uuid is not null
+          where p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
         )
       )
     order by r.name, r.uuid

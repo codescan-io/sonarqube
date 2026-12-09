@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.sonar.core.issue.FieldDiffs;
 import org.sonar.db.issue.IssueResolutionChangeDto;
 import org.sonar.server.analytics.ws.AnalyticsPeriod.Interval;
-import org.sonar.server.analytics.ws.ResolutionAggregator.Outcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,16 +33,6 @@ class ResolutionAggregatorTest {
 
   private final ResolutionAggregator underTest = new ResolutionAggregator(
     new AnalyticsPeriod(LocalDate.parse("2026-10-12"), LocalDate.parse("2026-10-14"), ZoneOffset.UTC, Interval.DAY));
-
-  @Test
-  void classify_resolution_changes() {
-    assertThat(ResolutionAggregator.outcomeOf(diff("", "FIXED"))).isEqualTo(Outcome.FIXED);
-    assertThat(ResolutionAggregator.outcomeOf(diff(null, "REMOVED"))).isEqualTo(Outcome.REMOVED);
-    assertThat(ResolutionAggregator.outcomeOf(diff(null, "WONTFIX"))).isEqualTo(Outcome.ACCEPTED);
-    assertThat(ResolutionAggregator.outcomeOf(diff(null, "FALSE-POSITIVE"))).isEqualTo(Outcome.FALSE_POSITIVE);
-    assertThat(ResolutionAggregator.outcomeOf(diff("FIXED", null))).isEqualTo(Outcome.REOPENED);
-    assertThat(ResolutionAggregator.outcomeOf(new FieldDiffs().setDiff("status", "OPEN", "CONFIRMED").toEncodedString())).isNull();
-  }
 
   @Test
   void count_by_bucket_and_in_total() {

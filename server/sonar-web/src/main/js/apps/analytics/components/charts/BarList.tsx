@@ -70,8 +70,8 @@ export default function BarList({ items, onSelect, selectedKey }: Readonly<Props
               </Text>
             </span>
             <span
-              className="sw-col-span-4 sw-h-3 sw-rounded-1 sw-overflow-hidden"
-              style={{ backgroundColor: TRACK_COLOR }}
+              className="sw-col-span-4 sw-h-3 sw-overflow-hidden"
+              style={{ backgroundColor: TRACK_COLOR, borderRadius: 999 }}
             >
               <Fill style={{ backgroundColor: color, width: `${(value / max) * 100}%` }} />
             </span>
@@ -108,7 +108,7 @@ export default function BarList({ items, onSelect, selectedKey }: Readonly<Props
 const Fill = styled.span`
   display: block;
   height: 100%;
-  border-radius: 4px;
+  border-radius: 999px;
   transition: width 0.4s ease;
 `;
 

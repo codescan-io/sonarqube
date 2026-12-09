@@ -88,18 +88,107 @@ function issuesUrl(organization: string, type?: string, severity?: string) {
   );
 }
 
+/** Opens the issues of a type and severity; hotspots are reviewed on their own page, not the issues page. */
+function openIssues(
+  navigate: ReturnType<typeof useNavigate>,
+  organization: string,
+  type?: string,
+  severity?: string,
+) {
+  if (type !== 'SECURITY_HOTSPOT') {
+    navigate(issuesUrl(organization, type, severity));
+  }
+}
+
+/** The keys of the first chart: severities, or issue types. */
+function primaryKeys(severityFirst: boolean): string[] {
+  return severityFirst ? [...SEVERITIES] : [...REPORT_ISSUE_TYPES];
+}
+
+/** The keys of the breakdown of a primary item: issue types, or severities. */
+function secondaryKeys(severityFirst: boolean): string[] {
+  return severityFirst ? [...REPORT_ISSUE_TYPES] : [...SEVERITIES];
+}
+
+/** The color of a severity, or of an issue type. */
+function keyColor(isSeverity: boolean, key: string) {
+  return isSeverity ? SEVERITY_COLORS[key] : TYPE_COLORS[key];
+}
+
+/** The label of a severity, or of an issue type. */
+function keyLabel(isSeverity: boolean, key: string) {
+  return isSeverity ? severityLabel(key) : typeLabel(key);
+}
+
+/** [type, severity] for a primary key. */
+function pair(severityFirst: boolean, key: string): [string | undefined, string | undefined] {
+  return severityFirst ? [undefined, key] : [key, undefined];
+}
+
+/** [type, severity] for a key of the breakdown of the current primary item. */
+function breakdownPair(severityFirst: boolean, key: string, current: string): [string, string] {
+  return severityFirst ? [key, current] : [current, key];
+}
+
+/** The bars of the first chart: open findings by severity, or by issue type. */
+function primaryItems(matrix: TypeSeverityCounts, severityFirst: boolean) {
+  return primaryKeys(severityFirst).map((key) => ({
+    color: keyColor(severityFirst, key),
+    key,
+    label: keyLabel(severityFirst, key),
+    value: countOf(matrix, ...pair(severityFirst, key)),
+  }));
+}
+
+/** The bars of the breakdown of the current primary item. */
+function breakdownItems(matrix: TypeSeverityCounts, severityFirst: boolean, current: string) {
+  return secondaryKeys(severityFirst).map((key) => {
+    const [type, severity] = breakdownPair(severityFirst, key, current);
+    return {
+      color: keyColor(!severityFirst, key),
+      key,
+      label: keyLabel(!severityFirst, key),
+      value: countOf(matrix, type, severity),
+    };
+  });
+}
+
+/** Switches the first chart between severities and issue types. */
+function DrillDownToggle({
+  mode,
+  onChange,
+}: Readonly<{ mode: DrillDown; onChange: (value: DrillDown) => void }>) {
+  return (
+    <ToggleButton
+      label={translate('analytics.governance.security.drill_down')}
+      onChange={onChange}
+      options={[
+        {
+          label: translate('analytics.governance.security.by_severity'),
+          value: DrillDown.SeverityFirst,
+        },
+        {
+          label: translate('analytics.governance.security.by_type'),
+          value: DrillDown.TypeFirst,
+        },
+      ]}
+      value={mode}
+    />
+  );
+}
+
 function DrillDownCharts({
   matrix,
   organization,
 }: Readonly<{ matrix: TypeSeverityCounts; organization: string }>) {
   const isReport = useIsReport();
-  const navigate = useNavigate();
   const [mode, setMode] = React.useState(DrillDown.SeverityFirst);
   const [selected, setSelected] = React.useState<string>();
   const severityFirst = mode === DrillDown.SeverityFirst;
-  const primary: string[] = severityFirst ? [...SEVERITIES] : [...REPORT_ISSUE_TYPES];
   // Until a bar is picked, the breakdown shows the first item with findings rather than an empty card.
-  const current = selected ?? primary.find((key) => countOf(matrix, ...pair(severityFirst, key)));
+  const current =
+    selected ??
+    primaryKeys(severityFirst).find((key) => countOf(matrix, ...pair(severityFirst, key)));
 
   const changeMode = (value: DrillDown) => {
     setMode(value);
@@ -109,25 +198,7 @@ function DrillDownCharts({
   return (
     <>
       <ChartCard
-        action={
-          isReport ? undefined : (
-            <ToggleButton
-              label={translate('analytics.governance.security.drill_down')}
-              onChange={changeMode}
-              options={[
-                {
-                  label: translate('analytics.governance.security.by_severity'),
-                  value: DrillDown.SeverityFirst,
-                },
-                {
-                  label: translate('analytics.governance.security.by_type'),
-                  value: DrillDown.TypeFirst,
-                },
-              ]}
-              value={mode}
-            />
-          )
-        }
+        action={isReport ? undefined : <DrillDownToggle mode={mode} onChange={changeMode} />}
         className="sw-col-span-6"
         description={translate(
           severityFirst
@@ -141,59 +212,60 @@ function DrillDownCharts({
         )}
       >
         <BarList
-          items={primary.map((key) => ({
-            color: severityFirst ? SEVERITY_COLORS[key] : TYPE_COLORS[key],
-            key,
-            label: severityFirst ? severityLabel(key) : typeLabel(key),
-            value: countOf(matrix, ...pair(severityFirst, key)),
-          }))}
+          items={primaryItems(matrix, severityFirst)}
           onSelect={setSelected}
           selectedKey={current}
         />
       </ChartCard>
 
-      <ChartCard
-        className="sw-col-span-6"
-        description={translate('analytics.governance.security.breakdown.description')}
-        title={
-          current === undefined
-            ? translate('analytics.governance.security.breakdown')
-            : translateWithParameters(
-                'analytics.governance.security.breakdown_of',
-                severityFirst ? severityLabel(current) : typeLabel(current),
-              )
-        }
-      >
-        {current === undefined ? (
-          <Text isSubdued>{translate('analytics.chart.no_issues')}</Text>
-        ) : (
-          <BarList
-            items={(severityFirst ? [...REPORT_ISSUE_TYPES] : [...SEVERITIES]).map((key) => {
-              const [type, severity] = severityFirst ? [key, current] : [current, key];
-              return {
-                color: severityFirst ? TYPE_COLORS[key] : SEVERITY_COLORS[key],
-                key,
-                label: severityFirst ? typeLabel(key) : severityLabel(key),
-                value: countOf(matrix, type, severity),
-              };
-            })}
-            onSelect={(key) => {
-              const [type, severity] = severityFirst ? [key, current] : [current, key];
-              // hotspots are reviewed on their own page, not the issues page
-              if (type !== 'SECURITY_HOTSPOT') {
-                navigate(issuesUrl(organization, type, severity));
-              }
-            }}
-          />
-        )}
-      </ChartCard>
+      <BreakdownCard
+        current={current}
+        matrix={matrix}
+        organization={organization}
+        severityFirst={severityFirst}
+      />
     </>
   );
 }
 
-/** [type, severity] for a primary key. */
-function pair(severityFirst: boolean, key: string): [string | undefined, string | undefined] {
-  return severityFirst ? [undefined, key] : [key, undefined];
+/** The breakdown of the current primary item by the other dimension, each bar opening its issues. */
+function BreakdownCard({
+  current,
+  matrix,
+  organization,
+  severityFirst,
+}: Readonly<{
+  current?: string;
+  matrix: TypeSeverityCounts;
+  organization: string;
+  severityFirst: boolean;
+}>) {
+  const navigate = useNavigate();
+  return (
+    <ChartCard
+      className="sw-col-span-6"
+      description={translate('analytics.governance.security.breakdown.description')}
+      title={
+        current === undefined
+          ? translate('analytics.governance.security.breakdown')
+          : translateWithParameters(
+              'analytics.governance.security.breakdown_of',
+              keyLabel(severityFirst, current),
+            )
+      }
+    >
+      {current === undefined ? (
+        <Text isSubdued>{translate('analytics.chart.no_issues')}</Text>
+      ) : (
+        <BarList
+          items={breakdownItems(matrix, severityFirst, current)}
+          onSelect={(key) =>
+            openIssues(navigate, organization, ...breakdownPair(severityFirst, key, current))
+          }
+        />
+      )}
+    </ChartCard>
+  );
 }
 
 function MatrixCard({
@@ -217,11 +289,7 @@ function MatrixCard({
     >
       <Heatmap
         columns={SEVERITIES.map((severity) => ({ key: severity, label: severityLabel(severity) }))}
-        onSelect={(type, severity) => {
-          if (type !== 'SECURITY_HOTSPOT') {
-            navigate(issuesUrl(organization, type, severity));
-          }
-        }}
+        onSelect={(type, severity) => openIssues(navigate, organization, type, severity)}
         rows={REPORT_ISSUE_TYPES.map((type) => ({ key: type, label: typeLabel(type) }))}
         values={Object.fromEntries(
           REPORT_ISSUE_TYPES.map((type) => [

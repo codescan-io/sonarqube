@@ -77,6 +77,7 @@ export default function AnalyticsSummary(props: Readonly<Props>) {
             : translateWithParameters('analytics.summary.of_total', format(totalProjects))
         }
         icon={<IconProject />}
+        info={translate('analytics.summary.total_projects.info')}
         label={translate('analytics.summary.total_projects')}
       >
         {format(projects.length)}
@@ -84,6 +85,7 @@ export default function AnalyticsSummary(props: Readonly<Props>) {
       <StatTile
         color={STATUS_COLORS.success}
         icon={<IconCheckCircle />}
+        info={translate('analytics.summary.passed.info')}
         label={translate('analytics.summary.passed')}
         onClick={() => onToggleQualityGate(AnalysisStatus.Passed)}
         selected={filters.qualityGate === AnalysisStatus.Passed}
@@ -93,6 +95,7 @@ export default function AnalyticsSummary(props: Readonly<Props>) {
       <StatTile
         color={STATUS_COLORS.danger}
         icon={<IconError />}
+        info={translate('analytics.summary.failed.info')}
         label={translate('analytics.summary.failed')}
         onClick={() => onToggleQualityGate(AnalysisStatus.Failed)}
         selected={filters.qualityGate === AnalysisStatus.Failed}
@@ -102,6 +105,7 @@ export default function AnalyticsSummary(props: Readonly<Props>) {
       <StatTile
         color={STATUS_COLORS.warning}
         icon={<IconWarning />}
+        info={translate('analytics.summary.total_issues.info')}
         label={translate('analytics.summary.total_issues')}
         loading={loading}
       >
@@ -110,6 +114,7 @@ export default function AnalyticsSummary(props: Readonly<Props>) {
       <StatTile
         color={STATUS_COLORS.info}
         icon={<IconCalendar />}
+        info={translate('analytics.summary.analyzed_recently.info')}
         label={translate('analytics.summary.analyzed_recently')}
       >
         {format(analyzedRecently)}

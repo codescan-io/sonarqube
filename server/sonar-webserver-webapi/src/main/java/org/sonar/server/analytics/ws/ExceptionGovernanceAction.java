@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import javax.annotation.CheckForNull;
 import org.sonar.api.server.ws.Request;
 import org.sonar.api.server.ws.Response;
@@ -45,6 +46,7 @@ import org.sonar.server.exceptions.BadRequestException;
 
 import static org.sonar.api.issue.Issue.RESOLUTION_FALSE_POSITIVE;
 import static org.sonar.api.issue.Issue.RESOLUTION_WONT_FIX;
+import static org.sonar.server.exceptions.BadRequestException.checkRequest;
 import static org.sonar.server.analytics.ws.AnalyticsWsSupport.PARAM_ORGANIZATION;
 
 /**
@@ -59,15 +61,25 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
   static final String ACCEPTED = "ACCEPTED";
   static final String FALSE_POSITIVE = "FALSE_POSITIVE";
   private static final long DAY_MS = 24L * 60 * 60 * 1000;
+  private static final long CACHE_TTL_MS = 60L * 1000;
+  private static final int CACHE_MAX_ENTRIES = 1000;
 
   private final DbClient dbClient;
   private final AnalyticsWsSupport support;
   private final System2 system2;
+  /*
+   * The summary and the total count every exception and hotspot of the organization: kept for a minute, so moving from
+   * page to page only reads the page.
+   */
+  private final ShortLivedCache<List<Object>, Summary> summaries;
+  private final ShortLivedCache<List<Object>, Integer> totals;
 
   public ExceptionGovernanceAction(DbClient dbClient, AnalyticsWsSupport support, System2 system2) {
     this.dbClient = dbClient;
     this.support = support;
     this.system2 = system2;
+    this.summaries = new ShortLivedCache<>(CACHE_TTL_MS, CACHE_MAX_ENTRIES, system2::now);
+    this.totals = new ShortLivedCache<>(CACHE_TTL_MS, CACHE_MAX_ENTRIES, system2::now);
   }
 
   @Override
@@ -76,6 +88,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
       .setDescription("Accepted and false-positive issues of the organization's main branches, the most recently changed first: who " +
         "marked each one and when, the rationale given (the exception reason, or else the latest comment), and when the exception " +
         "expires. The summary counts them by expiry, and counts the security hotspots still to review.<br/>" +
+        AnalyticsJson.PAGING_LIMIT_NOTE +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
       .setInternal(true)
@@ -109,6 +122,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
         .map(status -> ACCEPTED.equals(status) ? RESOLUTION_WONT_FIX : RESOLUTION_FALSE_POSITIVE)
         .distinct()
         .toList();
+      checkRequest(!resolutions.isEmpty(), "'%s' must name at least one status", PARAM_STATUSES);
       String projectKey = request.param(PARAM_PROJECT);
       String projectUuid = projectKey == null ? null
         : AnalyticsIssues.checkProjectOfOrganization(dbClient, dbSession, organization, projectKey).getUuid();
@@ -116,7 +130,14 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
 
       List<AnalyticsIssueDto> issues = dbClient.issueDao()
         .selectExceptionsForOrganization(dbSession, organization.getUuid(), resolutions, projectUuid, pagination);
-      int total = dbClient.issueDao().countExceptionsForOrganization(dbSession, organization.getUuid(), resolutions, projectUuid);
+      // The first page is what a reload shows: it is counted afresh, so it matches the rows it lists; the next pages reuse it.
+      // By design, a later page may then report a total up to a minute older than its rows, or than another server node's:
+      // counting every exception again on each page would cost a large organization far more than that lag.
+      boolean firstPage = pagination.getOffset() == 0;
+      List<Object> totalKey = List.of(organization.getUuid(), resolutions, projectUuid == null ? "" : projectUuid);
+      Supplier<Integer> countTotal = () -> dbClient.issueDao().countExceptionsForOrganization(dbSession, organization.getUuid(),
+        resolutions, projectUuid);
+      int total = firstPage ? totals.refresh(totalKey, countTotal) : totals.get(totalKey, countTotal);
       Map<String, History> histories = histories(dbSession, issues);
       Set<String> userUuids = new HashSet<>();
       histories.values().forEach(history -> history.addUsers(userUuids));
@@ -124,7 +145,9 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
 
       try (JsonWriter json = response.newJsonWriter()) {
         json.beginObject();
-        writeSummary(json, dbSession, organization, now, soonDays);
+        List<Object> summaryKey = List.of(organization.getUuid(), soonDays);
+        Supplier<Summary> computeSummary = () -> summary(dbSession, organization, now, soonDays);
+        (firstPage ? summaries.refresh(summaryKey, computeSummary) : summaries.get(summaryKey, computeSummary)).write(json);
         AnalyticsJson.writePaging(json, pagination, total);
         json.name("exceptions").beginArray();
         for (AnalyticsIssueDto issue : issues) {
@@ -142,7 +165,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
     }
   }
 
-  private void writeSummary(JsonWriter json, DbSession dbSession, OrganizationDto organization, long now, int soonDays) {
+  private Summary summary(DbSession dbSession, OrganizationDto organization, long now, int soonDays) {
     long accepted = 0;
     long falsePositive = 0;
     Map<String, Long> byExpiry = new HashMap<>();
@@ -155,15 +178,24 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
       }
       byExpiry.merge(count.getGroupKey(), count.getCount(), Long::sum);
     }
-    json.name("summary").beginObject()
-      .prop("accepted", accepted)
-      .prop("falsePositive", falsePositive)
-      .prop("withoutExpiry", byExpiry.getOrDefault("NONE", 0L))
-      .prop("expired", byExpiry.getOrDefault("EXPIRED", 0L))
-      .prop("expiringSoon", byExpiry.getOrDefault("SOON", 0L))
-      .prop("soonDays", soonDays)
-      .prop("hotspotsToReview", dbClient.issueDao().countHotspotsToReviewForOrganization(dbSession, organization.getUuid()))
-      .endObject();
+    return new Summary(accepted, falsePositive, byExpiry.getOrDefault("NONE", 0L), byExpiry.getOrDefault("EXPIRED", 0L),
+      byExpiry.getOrDefault("SOON", 0L), soonDays, dbClient.issueDao().countHotspotsToReviewForOrganization(dbSession, organization.getUuid()));
+  }
+
+  private record Summary(long accepted, long falsePositive, long withoutExpiry, long expired, long expiringSoon, int soonDays,
+    long hotspotsToReview) {
+
+    void write(JsonWriter json) {
+      json.name("summary").beginObject()
+        .prop("accepted", accepted)
+        .prop("falsePositive", falsePositive)
+        .prop("withoutExpiry", withoutExpiry)
+        .prop("expired", expired)
+        .prop("expiringSoon", expiringSoon)
+        .prop("soonDays", soonDays)
+        .prop("hotspotsToReview", hotspotsToReview)
+        .endObject();
+    }
   }
 
   private Map<String, History> histories(DbSession dbSession, List<AnalyticsIssueDto> issues) {

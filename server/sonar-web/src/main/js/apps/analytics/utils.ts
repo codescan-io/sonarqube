@@ -62,7 +62,6 @@ export interface AnalyticsProject {
 /** The team of projects that have no tag. */
 export const UNTAGGED = '__untagged';
 
-export type IssueCounts = Record<AnalyticsIssueType, number>;
 export type SeverityCounts = Record<AnalyticsSeverity, number>;
 /** Open issues of one project, by type then severity. */
 export type IssueMatrix = Record<AnalyticsIssueType, SeverityCounts>;
@@ -147,6 +146,8 @@ export async function fetchIssueMatrices(organization: string, projectKeys: stri
     matrices[key] = emptyMatrix();
   });
 
+  // Without hotspots: the server adds the effort of every type it counts into effortMinutes, and hotspot effort is not
+  // remediation time.
   const { projects } = await getProjectIssues(organization);
   projects.forEach(({ effortMinutes: effort, issues, key }) => {
     const matrix = matrices[key];
@@ -275,44 +276,61 @@ export function filterProjects(
   ignore?: ProjectDimension,
 ) {
   const bounds = getDateBounds(filters.datePreset, filters.dateRange, context.now);
-  const from = bounds.from ? startOfDay(bounds.from) : undefined;
-  const to = bounds.to ? endOfDay(bounds.to) : undefined;
+  const range: AnalysisRange = {
+    from: bounds.from ? startOfDay(bounds.from) : undefined,
+    to: bounds.to ? endOfDay(bounds.to) : undefined,
+  };
+  const matchers = PROJECT_MATCHERS.filter(([dimension]) => dimension !== ignore).map(
+    ([, matches]) => matches,
+  );
 
-  return projects.filter((project) => {
-    if (ignore !== 'project' && filters.projectKey !== null && project.key !== filters.projectKey) {
-      return false;
-    }
-    if (ignore !== 'qualityGate' && filters.qualityGate && project.status !== filters.qualityGate) {
-      return false;
-    }
-    if (ignore !== 'tag' && filters.tag && !hasTag(project, filters.tag)) {
-      return false;
-    }
-    if (
-      ignore !== 'taskStatus' &&
-      filters.taskStatus &&
-      (context.taskStatuses[project.key] ?? NO_TASK) !== filters.taskStatus
-    ) {
-      return false;
-    }
-    if (
-      ignore !== 'recency' &&
-      filters.recency &&
-      getRecencyBucket(project.analysisDate, context.now) !== filters.recency
-    ) {
-      return false;
-    }
-    if (ignore !== 'date' && (from !== undefined || to !== undefined)) {
-      if (!project.analysisDate) {
-        return false;
-      }
-      const analysisDate = parseDate(project.analysisDate);
-      if ((from !== undefined && analysisDate < from) || (to !== undefined && analysisDate > to)) {
-        return false;
-      }
-    }
+  return projects.filter((project) =>
+    matchers.every((matches) => matches(project, filters, context, range)),
+  );
+}
+
+/** The analysis date range picked by the date filter, from the start of its first day to the end of its last. */
+interface AnalysisRange {
+  from?: Date;
+  to?: Date;
+}
+
+/** Whether a project passes the filter of one dimension; an unset filter lets every project through. */
+type ProjectMatcher = (
+  project: AnalyticsProject,
+  filters: AnalyticsFilterState,
+  context: { now: Date; taskStatuses: Record<string, TaskStatuses> },
+  range: AnalysisRange,
+) => boolean;
+
+/** One matcher per project dimension, in the order they are checked. */
+const PROJECT_MATCHERS: Array<[ProjectDimension, ProjectMatcher]> = [
+  ['project', (project, { projectKey }) => projectKey === null || project.key === projectKey],
+  ['qualityGate', (project, { qualityGate }) => !qualityGate || project.status === qualityGate],
+  ['tag', (project, { tag }) => tag === undefined || tag === '' || hasTag(project, tag)],
+  [
+    'taskStatus',
+    (project, { taskStatus }, { taskStatuses }) =>
+      !taskStatus || (taskStatuses[project.key] ?? NO_TASK) === taskStatus,
+  ],
+  [
+    'recency',
+    (project, { recency }, { now }) =>
+      !recency || getRecencyBucket(project.analysisDate, now) === recency,
+  ],
+  ['date', (project, _filters, _context, range) => isAnalyzedWithin(project, range)],
+];
+
+/** Whether a project was last analyzed within the range; without a range, every project is. */
+function isAnalyzedWithin(project: AnalyticsProject, { from, to }: AnalysisRange) {
+  if (from === undefined && to === undefined) {
     return true;
-  });
+  }
+  if (!project.analysisDate) {
+    return false;
+  }
+  const analysisDate = parseDate(project.analysisDate);
+  return !((from !== undefined && analysisDate < from) || (to !== undefined && analysisDate > to));
 }
 
 /** Whether a project carries the tag, or has none when the tag is {@link UNTAGGED}. */

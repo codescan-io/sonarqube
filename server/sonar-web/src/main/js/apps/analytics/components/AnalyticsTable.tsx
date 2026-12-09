@@ -91,102 +91,103 @@ const NO_VALUE = '-';
 // The report lists the projects with the most open issues, not every project of a large organization.
 const REPORT_ROWS = 100;
 
+type Sort = { asc: boolean; key: SortKey };
+type Paging = { page: number; pageSize: number };
+
+/** Whether a project's name or key holds the search, in lower case; every project does when there is none. */
+function matchesSearch({ key, name }: AnalyticsProject, search: string) {
+  return search === '' || name.toLowerCase().includes(search) || key.toLowerCase().includes(search);
+}
+
+/** What the rows are sorted by for a column. */
+function sortValueOf(
+  key: SortKey,
+  matrices: Record<string, IssueMatrix>,
+  filters: AnalyticsFilterState,
+) {
+  return {
+    name: (p: AnalyticsProject) => p.name.toLowerCase(),
+    status: (p: AnalyticsProject) => STATUS_ORDER[p.status],
+    issues: (p: AnalyticsProject) => countIssues(matrices[p.key], filters),
+    analysisDate: (p: AnalyticsProject) => p.analysisDate ?? '',
+  }[key];
+}
+
+/** The projects matching the search, sorted by the column picked, then by name. */
+function sortedRows(
+  projects: AnalyticsProject[],
+  query: string,
+  sort: Sort,
+  matrices: Record<string, IssueMatrix>,
+  filters: AnalyticsFilterState,
+) {
+  const search = query.trim().toLowerCase();
+  const matching = projects.filter((project) => matchesSearch(project, search));
+  const sortValue = sortValueOf(sort.key, matrices, filters);
+  return orderBy(matching, [sortValue, 'name'], [sort.asc ? 'asc' : 'desc', 'asc']);
+}
+
+/** The rows shown: the page picked on screen, or the first rows in a report. */
+function rowsShown(rows: AnalyticsProject[], isReport: boolean, paging: Paging) {
+  return isReport
+    ? rows.slice(0, REPORT_ROWS)
+    : rows.slice((paging.page - 1) * paging.pageSize, paging.page * paging.pageSize);
+}
+
+/** Clicking the sorted column reverses it; another column sorts ascending by name, else descending. */
+function nextSort(current: Sort, key: SortKey): Sort {
+  return { key, asc: current.key === key ? !current.asc : key === 'name' };
+}
+
+/** How many projects there are, or in a report that only the top ones are listed. */
+function countLabel(isReport: boolean, total: number) {
+  return isReport && total > REPORT_ROWS
+    ? translateWithParameters(
+        'analytics.report.top_projects',
+        REPORT_ROWS,
+        formatMeasure(total, MetricType.Integer),
+      )
+    : translateWithParameters('analytics.table.count', formatMeasure(total, MetricType.Integer));
+}
+
 export default function AnalyticsTable(props: Readonly<Props>) {
   const isReport = useIsReport();
   const { filters, loading, matrices, onOpenScorecard, organization, projects, taskStatuses } =
     props;
   const [query, setQuery] = React.useState('');
-  const [sort, setSort] = React.useState<{ asc: boolean; key: SortKey }>({
+  const [sort, setSort] = React.useState<Sort>({
     key: 'issues',
     asc: false,
   });
-  const [paging, setPaging] = React.useState({ page: 1, pageSize: PAGE_SIZES[0] as number });
+  const [paging, setPaging] = React.useState<Paging>({
+    page: 1,
+    pageSize: PAGE_SIZES[0] as number,
+  });
 
-  const issuesOf = (key: string) => countIssues(matrices[key], filters);
-
-  const rows = React.useMemo(() => {
-    const search = query.trim().toLowerCase();
-    const matching = projects.filter(
-      ({ key, name }) =>
-        search === '' || name.toLowerCase().includes(search) || key.toLowerCase().includes(search),
-    );
-    const sortValue = {
-      name: (p: AnalyticsProject) => p.name.toLowerCase(),
-      status: (p: AnalyticsProject) => STATUS_ORDER[p.status],
-      issues: (p: AnalyticsProject) => countIssues(matrices[p.key], filters),
-      analysisDate: (p: AnalyticsProject) => p.analysisDate ?? '',
-    }[sort.key];
-    return orderBy(matching, [sortValue, 'name'], [sort.asc ? 'asc' : 'desc', 'asc']);
-  }, [projects, query, sort, matrices, filters]);
+  const rows = React.useMemo(
+    () => sortedRows(projects, query, sort, matrices, filters),
+    [projects, query, sort, matrices, filters],
+  );
 
   // Back to the first page whenever the rows change, so the page shown always exists.
   React.useEffect(() => {
     setPaging((current) => ({ ...current, page: 1 }));
   }, [projects, query, sort, filters]);
 
-  const pageRows = isReport
-    ? rows.slice(0, REPORT_ROWS)
-    : rows.slice((paging.page - 1) * paging.pageSize, paging.page * paging.pageSize);
+  const pageRows = rowsShown(rows, isReport, paging);
 
-  const changeSort = (key: SortKey) =>
-    setSort((current) => ({
-      key,
-      asc: current.key === key ? !current.asc : key === 'name',
-    }));
+  const changeSort = (key: SortKey) => setSort((current) => nextSort(current, key));
 
   const header = (key: SortKey, label: string) => (
-    <SortButton onClick={() => changeSort(key)} type="button">
-      {label}
-      {sort.key === key && (sort.asc ? <IconTriangleUp /> : <IconTriangleDown />)}
-    </SortButton>
+    <SortHeader label={label} onSort={changeSort} sort={sort} sortKey={key} />
   );
-
-  const renderIssueTypes = (projectKey: string) => {
-    const types = ISSUE_TYPES.filter(
-      (type) =>
-        (!filters.type || filters.type === type) &&
-        countIssues(matrices[projectKey], { type, severity: filters.severity }) > 0,
-    );
-    if (types.length === 0) {
-      return NO_VALUE;
-    }
-    return types.map((type) => (
-      <span className="sw-flex sw-items-center sw-gap-1" key={type}>
-        <Text isSubdued>{translate('issue.type', type, 'plural')}</Text>
-        <LinkStandalone
-          highlight={LinkHighlight.CurrentColor}
-          to={getComponentIssuesUrl(projectKey, {
-            resolved: 'false',
-            types: type,
-            severities: filters.severity,
-          })}
-        >
-          {formatMeasure(
-            countIssues(matrices[projectKey], { type, severity: filters.severity }),
-            MetricType.Integer,
-          )}
-        </LinkStandalone>
-      </span>
-    ));
-  };
 
   return (
     <section>
       <div className="sw-flex sw-items-center sw-justify-between sw-gap-4 sw-mb-3">
         <h3 className="sw-heading-sm">{translate('analytics.table.title')}</h3>
         <div className="sw-flex sw-items-center sw-gap-4">
-          <Text isSubdued>
-            {isReport && rows.length > REPORT_ROWS
-              ? translateWithParameters(
-                  'analytics.report.top_projects',
-                  REPORT_ROWS,
-                  formatMeasure(rows.length, MetricType.Integer),
-                )
-              : translateWithParameters(
-                  'analytics.table.count',
-                  formatMeasure(rows.length, MetricType.Integer),
-                )}
-          </Text>
+          <Text isSubdued>{countLabel(isReport, rows.length)}</Text>
           {!isReport && (
             <InputSearch
               onChange={setQuery}
@@ -233,50 +234,15 @@ export default function AnalyticsTable(props: Readonly<Props>) {
             }
           >
             {pageRows.map((project) => (
-              <TableRow key={project.key}>
-                <ContentCell>
-                  <span className="sw-flex sw-items-center sw-gap-2 sw-min-w-0">
-                    <Link className="sw-truncate" to={getProjectUrl(project.key)}>
-                      {project.name}
-                    </Link>
-                    {!isReport && (
-                      <Button
-                        onClick={() => onOpenScorecard(project)}
-                        size={ButtonSize.Medium}
-                        variety={ButtonVariety.DefaultGhost}
-                      >
-                        {translate('analytics.scorecard.button')}
-                      </Button>
-                    )}
-                  </span>
-                </ContentCell>
-                <ContentCell className="sw-whitespace-nowrap">
-                  <QualityGateIndicator
-                    className="sw-mr-2"
-                    size="sm"
-                    status={STATUS_INDICATOR[project.status]}
-                  />
-                  {translate('analytics.status', project.status)}
-                </ContentCell>
-                <ContentCell className="sw-whitespace-nowrap sw-gap-4">
-                  {renderIssueTypes(project.key)}
-                </ContentCell>
-                {taskStatuses[project.key] ? (
-                  <TaskStatus status={taskStatuses[project.key]} />
-                ) : (
-                  <ContentCell>{NO_VALUE}</ContentCell>
-                )}
-                <NumericalCell className="sw-whitespace-nowrap">
-                  {project.analysisDate ? (
-                    <DateTimeFormatter date={project.analysisDate} short />
-                  ) : (
-                    NO_VALUE
-                  )}
-                </NumericalCell>
-                <NumericalCell className="sw-typo-semibold">
-                  {formatMeasure(issuesOf(project.key), MetricType.Integer)}
-                </NumericalCell>
-              </TableRow>
+              <ProjectRow
+                filters={filters}
+                isReport={isReport}
+                key={project.key}
+                matrix={matrices[project.key]}
+                onOpenScorecard={onOpenScorecard}
+                project={project}
+                taskStatus={taskStatuses[project.key]}
+              />
             ))}
           </Table>
         </div>
@@ -289,6 +255,115 @@ export default function AnalyticsTable(props: Readonly<Props>) {
         total={rows.length}
       />
     </section>
+  );
+}
+
+/** A column header that sorts by its column, with an arrow on the sorted one. */
+function SortHeader({
+  label,
+  onSort,
+  sort,
+  sortKey,
+}: Readonly<{ label: string; onSort: (key: SortKey) => void; sort: Sort; sortKey: SortKey }>) {
+  return (
+    <SortButton onClick={() => onSort(sortKey)} type="button">
+      {label}
+      {sort.key === sortKey && (sort.asc ? <IconTriangleUp /> : <IconTriangleDown />)}
+    </SortButton>
+  );
+}
+
+/** One project: its links, quality gate, issues by type, latest background task, last analysis and issue total. */
+function ProjectRow({
+  filters,
+  isReport,
+  matrix,
+  onOpenScorecard,
+  project,
+  taskStatus,
+}: Readonly<{
+  filters: AnalyticsFilterState;
+  isReport: boolean;
+  matrix?: IssueMatrix;
+  onOpenScorecard: (project: AnalyticsProject) => void;
+  project: AnalyticsProject;
+  taskStatus?: TaskStatuses;
+}>) {
+  return (
+    <TableRow>
+      <ContentCell>
+        <span className="sw-flex sw-items-center sw-gap-2 sw-min-w-0">
+          <Link className="sw-truncate" to={getProjectUrl(project.key)}>
+            {project.name}
+          </Link>
+          {!isReport && (
+            <Button
+              onClick={() => onOpenScorecard(project)}
+              size={ButtonSize.Medium}
+              variety={ButtonVariety.DefaultGhost}
+            >
+              {translate('analytics.scorecard.button')}
+            </Button>
+          )}
+        </span>
+      </ContentCell>
+      <ContentCell className="sw-whitespace-nowrap">
+        <QualityGateIndicator
+          className="sw-mr-2"
+          size="sm"
+          status={STATUS_INDICATOR[project.status]}
+        />
+        {translate('analytics.status', project.status)}
+      </ContentCell>
+      <ContentCell className="sw-whitespace-nowrap sw-gap-4">
+        <IssueTypes filters={filters} matrix={matrix} projectKey={project.key} />
+      </ContentCell>
+      {taskStatus ? <TaskStatus status={taskStatus} /> : <ContentCell>{NO_VALUE}</ContentCell>}
+      <NumericalCell className="sw-whitespace-nowrap">
+        {project.analysisDate ? <DateTimeFormatter date={project.analysisDate} short /> : NO_VALUE}
+      </NumericalCell>
+      <NumericalCell className="sw-typo-semibold">
+        {formatMeasure(countIssues(matrix, filters), MetricType.Integer)}
+      </NumericalCell>
+    </TableRow>
+  );
+}
+
+/** The open issues of a project by type, each linking to them; a dash when there are none. */
+function IssueTypes({
+  filters,
+  matrix,
+  projectKey,
+}: Readonly<{ filters: AnalyticsFilterState; matrix?: IssueMatrix; projectKey: string }>) {
+  const types = ISSUE_TYPES.filter(
+    (type) =>
+      (!filters.type || filters.type === type) &&
+      countIssues(matrix, { type, severity: filters.severity }) > 0,
+  );
+  if (types.length === 0) {
+    return <>{NO_VALUE}</>;
+  }
+  return (
+    <>
+      {types.map((type) => (
+        <span className="sw-flex sw-items-center sw-gap-1" key={type}>
+          <Text isSubdued>{translate('issue.type', type, 'plural')}</Text>
+          <LinkStandalone
+            highlight={LinkHighlight.CurrentColor}
+            to={getComponentIssuesUrl(projectKey, {
+              resolved: 'false',
+              types: type,
+              severities: filters.severity,
+            })}
+          >
+            {formatMeasure(
+              countIssues(matrix, { type, severity: filters.severity }),
+              MetricType.Integer,
+            )}
+          </LinkStandalone>
+        </span>
+      ))}
+    </>
   );
 }
 

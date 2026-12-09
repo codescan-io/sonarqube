@@ -52,6 +52,7 @@ public class QueuedTasksAction implements AnalyticsWsAction {
     WebService.NewAction action = controller.createAction("queued_tasks")
       .setDescription("Background tasks of the organization's projects that are running or waiting right now. " +
         "For each, 'queueTimeMs' is how long it waited, or has been waiting so far.<br/>" +
+        AnalyticsJson.PAGING_LIMIT_NOTE +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
       .setInternal(true)

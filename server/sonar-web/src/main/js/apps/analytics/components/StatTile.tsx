@@ -19,10 +19,19 @@
  */
 
 import styled from '@emotion/styled';
-import { Text, TextSize } from '@sonarsource/echoes-react';
+import {
+  Button,
+  ButtonVariety,
+  IconInfo,
+  Popover,
+  PopoverAlign,
+  Text,
+  TextSize,
+} from '@sonarsource/echoes-react';
 import classNames from 'classnames';
 import * as React from 'react';
 import { Spinner, themeBorder, themeColor } from '~design-system';
+import { translateWithParameters } from '../../../helpers/l10n';
 import { useIsReport } from '../report';
 import { tint } from './charts/colors';
 import Delta, { DeltaProps } from './charts/Delta';
@@ -35,6 +44,8 @@ interface Props {
   delta?: DeltaProps;
   footnote?: string;
   icon: React.ReactNode;
+  /** How the figure is worked out, behind an info button next to the label: text, one paragraph per line, or content. */
+  info?: React.ReactNode;
   label: string;
   loading?: boolean;
   onClick?: () => void;
@@ -55,6 +66,7 @@ export default function StatTile(props: Readonly<Props>) {
     delta,
     footnote,
     icon,
+    info,
     label,
     loading = false,
     onClick,
@@ -62,13 +74,21 @@ export default function StatTile(props: Readonly<Props>) {
     trend,
   } = props;
 
+  const clickable = onClick !== undefined && !isReport;
+  const infoButton = info && !isReport ? <InfoButton info={info} label={label} /> : undefined;
+
   const content = (
     <>
-      <span className="sw-flex sw-items-center sw-gap-2 sw-min-w-0">
+      <span
+        className={classNames('sw-flex sw-items-center sw-gap-2 sw-min-w-0', {
+          'sw-pr-6': clickable && infoButton,
+        })}
+      >
         <Badge style={{ backgroundColor: tint(color, 15), color }}>{icon}</Badge>
         <Text className="sw-truncate" isSubdued>
           {label}
         </Text>
+        {!clickable && infoButton}
       </span>
       <Spinner loading={loading}>
         <span className="sw-flex sw-items-center sw-flex-wrap sw-gap-x-2 sw-gap-y-1">
@@ -85,7 +105,25 @@ export default function StatTile(props: Readonly<Props>) {
     </>
   );
 
-  return onClick && !isReport ? (
+  if (clickable && infoButton) {
+    // a button cannot hold another one: the info button sits over the tile's corner instead
+    return (
+      <span className="sw-relative sw-flex sw-flex-col">
+        <TileButton
+          aria-pressed={selected}
+          className={classNames('sw-cursor-pointer sw-flex-1', { selected })}
+          onClick={onClick}
+          style={selected ? { borderColor: color } : undefined}
+          type="button"
+        >
+          {content}
+        </TileButton>
+        <span className="sw-absolute sw-top-5 sw-right-4">{infoButton}</span>
+      </span>
+    );
+  }
+
+  return clickable ? (
     <TileButton
       aria-pressed={selected}
       className={classNames('sw-cursor-pointer', { selected })}
@@ -99,6 +137,49 @@ export default function StatTile(props: Readonly<Props>) {
     <Tile aria-label={label} role="group">
       {content}
     </Tile>
+  );
+}
+
+/** An explanation for an info popover: one paragraph per line of the text, then anything that details it. */
+export function InfoText({
+  children,
+  text,
+}: Readonly<{ children?: React.ReactNode; text: string }>) {
+  return (
+    <span className="sw-flex sw-flex-col sw-gap-2">
+      {paragraphsOf(text).map(({ key, paragraph }) => (
+        <span key={key}>{paragraph}</span>
+      ))}
+      {children}
+    </span>
+  );
+}
+
+/** The lines of a text, each with a key: its text, and how many times that text came before, for blank or repeated lines. */
+function paragraphsOf(text: string) {
+  const seen = new Map<string, number>();
+  return text.split('\n').map((paragraph) => {
+    const occurrence = seen.get(paragraph) ?? 0;
+    seen.set(paragraph, occurrence + 1);
+    return { key: `${paragraph}#${occurrence}`, paragraph };
+  });
+}
+
+function InfoButton({ info, label }: Readonly<{ info: React.ReactNode; label: string }>) {
+  return (
+    <Popover
+      align={PopoverAlign.Start}
+      description={typeof info === 'string' ? <InfoText text={info} /> : info}
+      title={label}
+    >
+      <Button
+        className="sw-p-0 sw-h-fit sw-min-h-fit sw-shrink-0"
+        variety={ButtonVariety.DefaultGhost}
+      >
+        <IconInfo color="echoes-color-icon-subdued" />
+        <span className="sw-sr-only">{translateWithParameters('analytics.info_about', label)}</span>
+      </Button>
+    </Popover>
   );
 }
 

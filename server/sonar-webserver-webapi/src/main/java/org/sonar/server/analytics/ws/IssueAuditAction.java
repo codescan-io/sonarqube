@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import org.sonar.api.server.ws.Request;
 import org.sonar.api.server.ws.Response;
@@ -59,15 +61,24 @@ public class IssueAuditAction implements AnalyticsWsAction {
   static final String PARAM_INCLUDE_ANALYSIS = "includeAnalysisChanges";
   /** Matches the author of no change: no stored change has an empty login. */
   private static final String NO_USER = "";
+  private static final long CACHE_TTL_MS = 60L * 1000;
+  private static final int CACHE_MAX_ENTRIES = 1000;
 
   private final DbClient dbClient;
   private final AnalyticsWsSupport support;
   private final System2 system2;
+  /**
+   * The summary reads every change of the selection. It is computed again for the first page and kept for the next ones,
+   * so paging through the list or exporting it does not read every change once per page. By design, a later page may then
+   * report a total up to a minute older than its rows, or than another server node's.
+   */
+  private final ShortLivedCache<List<Object>, Summary> summaries;
 
   public IssueAuditAction(DbClient dbClient, AnalyticsWsSupport support, System2 system2) {
     this.dbClient = dbClient;
     this.support = support;
     this.system2 = system2;
+    this.summaries = new ShortLivedCache<>(CACHE_TTL_MS, CACHE_MAX_ENTRIES, system2::now);
   }
 
   @Override
@@ -77,6 +88,7 @@ public class IssueAuditAction implements AnalyticsWsAction {
         "recent first: status changes (accepted, false positive, reopened, reviewed...), severity changes, comments and exception " +
         "reasons, each with the user who made it. 'users' sums up the activity of every user over the whole selection.<br/>" +
         "The changes of closed issues are deleted with them, after the closed issues retention period.<br/>" +
+        AnalyticsJson.PAGING_LIMIT_NOTE +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
       .setInternal(true)
@@ -112,18 +124,18 @@ public class IssueAuditAction implements AnalyticsWsAction {
       String projectKey = request.param(PARAM_PROJECT);
       String projectUuid = projectKey == null ? null
         : AnalyticsIssues.checkProjectOfOrganization(dbClient, dbSession, organization, projectKey).getUuid();
+      List<String> categories = request.mandatoryParamAsStrings(PARAM_CATEGORIES);
+      boolean includeAnalysis = request.mandatoryParamAsBoolean(PARAM_INCLUDE_ANALYSIS);
       IssueAuditQuery query = new IssueAuditQuery(organization.getUuid(), period.startMs(), period.endMs(),
-        request.mandatoryParamAsStrings(PARAM_CATEGORIES), userUuid, projectUuid, request.mandatoryParamAsBoolean(PARAM_INCLUDE_ANALYSIS));
+        categories, userUuid, projectUuid, includeAnalysis);
       Pagination pagination = AnalyticsJson.pagination(request);
 
       List<IssueAuditChangeDto> changes = dbClient.issueChangeDao().selectAuditChangesForOrganization(dbSession, query, pagination);
-      int total = dbClient.issueChangeDao().countAuditChangesForOrganization(dbSession, query);
-      Map<String, UserActivity> activities = new HashMap<>();
-      dbClient.issueChangeDao().scrollAuditChangesForOrganization(dbSession, query, context -> {
-        IssueAuditChangeDto change = context.getResultObject();
-        Classified classified = AuditActionClassifier.classify(change.getChangeType(), change.getChangeData());
-        activities.computeIfAbsent(change.getUserUuid() == null ? "" : change.getUserUuid(), k -> new UserActivity()).add(classified.action());
-      });
+      List<Object> summaryKey = List.of(organization.getUuid(), period.startMs(), period.endMs(), String.join(",", new TreeSet<>(categories)),
+        userUuid == null ? "*" : userUuid, projectUuid == null ? "" : projectUuid, includeAnalysis);
+      Supplier<Summary> computeSummary = () -> summarize(dbSession, query);
+      Summary summary = pagination.getOffset() == 0 ? summaries.refresh(summaryKey, computeSummary) : summaries.get(summaryKey, computeSummary);
+      Map<String, UserActivity> activities = summary.activities();
 
       Set<String> userUuids = new HashSet<>(activities.keySet());
       userUuids.remove("");
@@ -136,7 +148,7 @@ public class IssueAuditAction implements AnalyticsWsAction {
           .prop("to", period.to().toString())
           .prop("timeZone", period.zone().getId())
           .endObject();
-        AnalyticsJson.writePaging(json, pagination, total);
+        AnalyticsJson.writePaging(json, pagination, summary.total());
         json.name("changes").beginArray();
         for (IssueAuditChangeDto change : changes) {
           writeChange(json, change, users);
@@ -159,6 +171,22 @@ public class IssueAuditAction implements AnalyticsWsAction {
     }
     UserDto user = dbClient.userDao().selectByLogin(dbSession, login);
     return user == null ? NO_USER : user.getUuid();
+  }
+
+  /** Every change of the query, by user; it counts them too, so there is no separate count query. */
+  private Summary summarize(DbSession dbSession, IssueAuditQuery query) {
+    Map<String, UserActivity> activities = new HashMap<>();
+    int[] total = {0};
+    dbClient.issueChangeDao().scrollAuditChangesForOrganization(dbSession, query, context -> {
+      total[0]++;
+      IssueAuditChangeDto change = context.getResultObject();
+      Classified classified = AuditActionClassifier.classify(change.getChangeType(), change.getChangeData());
+      activities.computeIfAbsent(change.getUserUuid() == null ? "" : change.getUserUuid(), k -> new UserActivity()).add(classified.action());
+    });
+    return new Summary(total[0], Map.copyOf(activities));
+  }
+
+  private record Summary(int total, Map<String, UserActivity> activities) {
   }
 
   private static void writeChange(JsonWriter json, IssueAuditChangeDto change, Map<String, UserDto> users) {

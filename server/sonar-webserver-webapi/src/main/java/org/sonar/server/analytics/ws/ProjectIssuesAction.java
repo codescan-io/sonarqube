@@ -58,6 +58,8 @@ public class ProjectIssuesAction implements AnalyticsWsAction {
       .setDescription("Unresolved issues on the main branch of every project of the organization the user can browse, counted by " +
         "type and severity, with the estimated time to fix them. Security hotspots are left out unless '" + PARAM_INCLUDE_HOTSPOTS +
         "' is set, in which case those to review count under SECURITY_HOTSPOT. Projects with no unresolved issue are left out.<br/>" +
+        "Like api/components/search_projects, so the counts match the project list it returns; the organization-wide " +
+        "reports, such as quality_trend, count every project of the organization.<br/>" +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
       .setInternal(true)

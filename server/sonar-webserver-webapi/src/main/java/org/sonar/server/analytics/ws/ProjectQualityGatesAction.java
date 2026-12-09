@@ -53,6 +53,8 @@ public class ProjectQualityGatesAction implements AnalyticsWsAction {
     WebService.NewAction action = controller.createAction("project_quality_gates")
       .setDescription("Quality gate status of the main branch of every project of the organization the user can browse. Projects " +
         "with no status yet are left out.<br/>" +
+        "Like api/components/search_projects, so the counts match the project list it returns; the organization-wide " +
+        "reports, such as quality_trend, count every project of the organization.<br/>" +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
       .setInternal(true)

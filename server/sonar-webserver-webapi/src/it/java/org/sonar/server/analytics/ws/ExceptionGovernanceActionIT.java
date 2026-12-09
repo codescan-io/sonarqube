@@ -36,6 +36,7 @@ import org.sonar.db.issue.IssueDto;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.rule.RuleDto;
 import org.sonar.db.user.UserDto;
+import org.sonar.server.exceptions.BadRequestException;
 import org.sonar.server.exceptions.ForbiddenException;
 import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
@@ -148,6 +149,15 @@ class ExceptionGovernanceActionIT {
 
     assertJson(json).isSimilarTo("{\"summary\": {\"accepted\": 1, \"falsePositive\": 2}, \"paging\": {\"total\": 1}, " +
       "\"exceptions\": [{\"issueStatus\": \"FALSE_POSITIVE\", \"projectKey\": \"" + project.projectKey() + "\"}]}");
+  }
+
+  @Test
+  void fail_when_no_status_is_given() {
+    TestRequest request = call().setParam("statuses", ",");
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(BadRequestException.class)
+      .hasMessage("'statuses' must name at least one status");
   }
 
   @Test

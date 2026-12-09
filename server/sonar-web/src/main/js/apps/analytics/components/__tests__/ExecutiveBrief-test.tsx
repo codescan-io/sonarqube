@@ -18,8 +18,11 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {
+  getExceptions,
+  getHealthWeights,
   getIssueResolutions,
   getOrganizationActivity,
   getProjectIssues,
@@ -27,6 +30,7 @@ import {
   getProjectTaskStatuses,
   getQualityTrend,
   getSecurityRemediation,
+  setHealthWeights,
 } from '../../../../api/analytics';
 import { getOrganizationHealth } from '../../../../api/codescan-analytics';
 import { searchProjects } from '../../../../api/components';
@@ -34,6 +38,9 @@ import { renderComponent } from '../../../../helpers/testReactTestingUtils';
 import ExecutiveBrief from '../ExecutiveBrief';
 
 jest.mock('../../../../api/analytics', () => ({
+  HEALTH_SIGNALS: jest.requireActual('../../../../api/analytics').HEALTH_SIGNALS,
+  getExceptions: jest.fn(),
+  getHealthWeights: jest.fn(),
   getIssueResolutions: jest.fn(),
   getOrganizationActivity: jest.fn(),
   getProjectIssues: jest.fn(),
@@ -41,7 +48,17 @@ jest.mock('../../../../api/analytics', () => ({
   getProjectTaskStatuses: jest.fn(),
   getQualityTrend: jest.fn(),
   getSecurityRemediation: jest.fn(),
+  resetHealthWeights: jest.fn(),
+  setHealthWeights: jest.fn(),
 }));
+
+const DEFAULT_WEIGHTS = {
+  qualityGates: 30,
+  security: 25,
+  velocity: 15,
+  reliability: 15,
+  freshness: 15,
+};
 jest.mock('../../../../api/codescan-analytics', () => ({
   getOrganizationHealth: jest.fn(),
 }));
@@ -59,6 +76,25 @@ const stats = (success: number, failed: number) => ({
 });
 
 beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(getExceptions).mockResolvedValue({
+    exceptions: [],
+    paging: { pageIndex: 1, pageSize: 1, total: 0 },
+    summary: {
+      accepted: 40,
+      expired: 3,
+      expiringSoon: 6,
+      falsePositive: 8,
+      hotspotsToReview: 15,
+      soonDays: 30,
+      withoutExpiry: 20,
+    },
+  });
+  jest.mocked(getHealthWeights).mockResolvedValue({
+    custom: false,
+    defaults: DEFAULT_WEIGHTS,
+    weights: DEFAULT_WEIGHTS,
+  });
   jest.mocked(getQualityTrend).mockResolvedValue({
     period,
     timeline: [
@@ -211,4 +247,87 @@ it('loads the period it is given', async () => {
 
   expect(getQualityTrend).toHaveBeenLastCalledWith(expect.objectContaining({ interval: 'week' }));
   expect(getOrganizationHealth).toHaveBeenLastCalledWith('acme');
+});
+
+it('lets an administrator edit the weights in place, as long as they add up to 100%', async () => {
+  const user = userEvent.setup();
+  const weights = { ...DEFAULT_WEIGHTS, qualityGates: 40, security: 15 };
+  jest
+    .mocked(setHealthWeights)
+    .mockResolvedValue({ custom: true, defaults: DEFAULT_WEIGHTS, weights });
+  renderComponent(<ExecutiveBrief organization="acme" period={30} />);
+
+  // the pen beside a weight turns every weight into a field, starting with that one
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'analytics.health.weights.edit.analytics.health.component.quality_gates.30',
+    }),
+  );
+  const qualityGates = screen.getByRole('spinbutton', {
+    name: 'analytics.health.component.quality_gates',
+  });
+  expect(qualityGates).toHaveFocus();
+  await user.clear(qualityGates);
+  await user.type(qualityGates, '40');
+  // 110% in all: it cannot be saved yet
+  expect(screen.getByText('analytics.health.weights.total.110')).toBeInTheDocument();
+  expect(screen.getByText('analytics.health.weights.over_total.10')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'save' })).toBeDisabled();
+
+  const security = screen.getByRole('spinbutton', { name: 'analytics.health.component.security' });
+  await user.clear(security);
+  await user.type(security, '15');
+  await user.click(screen.getByRole('button', { name: 'save' }));
+
+  expect(setHealthWeights).toHaveBeenCalledWith('acme', weights);
+  expect(await screen.findByText('analytics.health.weights.custom_note')).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', {
+      name: 'analytics.health.weights.edit.analytics.health.component.quality_gates.40',
+    }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+});
+
+it('puts the weights back when editing is cancelled', async () => {
+  const user = userEvent.setup();
+  renderComponent(<ExecutiveBrief organization="acme" period={30} />);
+
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'analytics.health.weights.edit.analytics.health.component.security.25',
+    }),
+  );
+  await user.type(
+    screen.getByRole('spinbutton', { name: 'analytics.health.component.security' }),
+    '0',
+  );
+  await user.click(screen.getByRole('button', { name: 'cancel' }));
+
+  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('button', {
+      name: 'analytics.health.weights.edit.analytics.health.component.security.25',
+    }),
+  ).toBeInTheDocument();
+  expect(setHealthWeights).not.toHaveBeenCalled();
+});
+
+it('opens with the headline cards', async () => {
+  renderComponent(<ExecutiveBrief organization="acme" period={30} />);
+
+  const exceptions = within(
+    await screen.findByRole('group', { name: 'analytics.brief.headline.exceptions' }),
+  );
+  expect(exceptions.getByText('48')).toBeInTheDocument();
+  expect(
+    exceptions.getByText('analytics.brief.headline.exceptions.footnote.6.30'),
+  ).toBeInTheDocument();
+  expect(
+    within(screen.getByRole('group', { name: 'analytics.brief.headline.review' })).getByText('18'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole('group', { name: 'analytics.brief.headline.compliance' }),
+  ).toBeInTheDocument();
+  expect(getExceptions).toHaveBeenCalledWith(expect.objectContaining({ organization: 'acme' }));
 });

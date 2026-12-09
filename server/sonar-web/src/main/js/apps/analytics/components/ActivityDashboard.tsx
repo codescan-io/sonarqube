@@ -86,19 +86,16 @@ const TIME_SERIES = [
   { color: MAGNITUDE_COLOR, dashed: true, key: 'p90', label: translate('analytics.activity.p90') },
 ];
 
-/**
- * How much the organization analyses and how long it takes, over the last 7, 30 or 90 days,
- * compared with the period just before.
- */
-export default function ActivityDashboard({ organization, period }: Readonly<Props>) {
-  const isReport = useIsReport();
+/** The organization's activity over the period and its queue now, reloaded when either changes or on retry. */
+function useActivity(
+  organization: string,
+  request: ReturnType<typeof getActivityRequest>,
+  attempt: number,
+) {
   const [activity, setActivity] = React.useState<OrganizationActivity>();
   const [queue, setQueue] = React.useState<OrganizationQueue>();
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
-  const [drilldown, setDrilldown] = React.useState<Drilldown>();
-  const [attempt, retry] = useRetry();
-  const request = React.useMemo(() => getActivityRequest(period, new Date()), [period]);
 
   React.useEffect(() => {
     let active = true;
@@ -126,6 +123,20 @@ export default function ActivityDashboard({ organization, period }: Readonly<Pro
       active = false;
     };
   }, [organization, request, attempt]);
+
+  return { activity, error, loading, queue };
+}
+
+/**
+ * How much the organization analyses and how long it takes, over the last 7, 30 or 90 days,
+ * compared with the period just before.
+ */
+export default function ActivityDashboard({ organization, period }: Readonly<Props>) {
+  const isReport = useIsReport();
+  const [drilldown, setDrilldown] = React.useState<Drilldown>();
+  const [attempt, retry] = useRetry();
+  const request = React.useMemo(() => getActivityRequest(period, new Date()), [period]);
+  const { activity, error, loading, queue } = useActivity(organization, request, attempt);
 
   const toggleDrilldown = (value: Drilldown) =>
     setDrilldown((current) => (current === value ? undefined : value));
@@ -178,6 +189,54 @@ interface TilesProps {
   selected?: Drilldown;
 }
 
+/** A change in percent against the previous period, if there is one to compare with. */
+function percentDelta(change: number | undefined, upIsGood: boolean, context: string) {
+  return change === undefined
+    ? undefined
+    : toDelta(change, (r) => formatChange(r), upIsGood, context);
+}
+
+/** The change of the success rate in points, when both periods have one. */
+function successRateDelta(
+  successRate: number | undefined,
+  previousSuccessRate: number | undefined,
+  context: string,
+) {
+  return successRate === undefined || previousSuccessRate === undefined
+    ? undefined
+    : toDelta(successRate - previousSuccessRate, (r) => formatChange(r, ' pts'), true, context);
+}
+
+/** The share of a bucket's finished analyses that succeeded, if any finished. */
+function bucketSuccessRate(bucket: { failed: number; success: number }) {
+  return bucket.success + bucket.failed > 0
+    ? (bucket.success / (bucket.success + bucket.failed)) * 100
+    : undefined;
+}
+
+/** A duration, or a dash when there is none. */
+function durationOrDash(ms: number | undefined) {
+  return ms === undefined ? '-' : formatDuration(ms);
+}
+
+/** A message with a duration, or nothing when there is no duration. */
+function durationNote(key: string, ms: number | undefined) {
+  return ms === undefined ? undefined : translateWithParameters(key, formatDuration(ms));
+}
+
+/** What the queue is working on now and how long its oldest pending task has waited. */
+function queueFootnote(queue: OrganizationQueue | undefined, integer: (value: number) => string) {
+  if (queue === undefined) {
+    return undefined;
+  }
+  return [
+    translateWithParameters('analytics.activity.in_progress', integer(queue.inProgress)),
+    durationNote('analytics.activity.oldest_pending', queue.oldestPendingAgeMs),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function ActivityTiles({ activity, onSelect, queue, selected }: Readonly<TilesProps>) {
   const { analyses, previous, totalProjects } = activity;
   const drill = (drilldown: Drilldown) => ({
@@ -186,8 +245,6 @@ function ActivityTiles({ activity, onSelect, queue, selected }: Readonly<TilesPr
   });
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
   const context = translate('analytics.activity.vs_previous_period');
-  const percentDelta = (change: number | undefined, upIsGood: boolean) =>
-    change === undefined ? undefined : toDelta(change, (r) => formatChange(r), upIsGood, context);
   const { timeline } = activity;
 
   const totalChange = getChange(analyses.total, previous.analyses.total);
@@ -204,11 +261,12 @@ function ActivityTiles({ activity, onSelect, queue, selected }: Readonly<TilesPr
     <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 sw-gap-4 sw-mb-6">
       <StatTile
         color={MAGNITUDE_COLOR}
-        delta={percentDelta(totalChange, true)}
+        delta={percentDelta(totalChange, true, context)}
         footnote={
           totalChange === undefined ? translate('analytics.activity.no_previous') : undefined
         }
         icon={<IconRefresh />}
+        info={translate('analytics.activity.analyses.info')}
         label={translate('analytics.activity.analyses')}
         trend={timeline.map(({ total }) => total)}
         {...drill(Drilldown.Analyses)}
@@ -217,9 +275,10 @@ function ActivityTiles({ activity, onSelect, queue, selected }: Readonly<TilesPr
       </StatTile>
       <StatTile
         color={MAGNITUDE_COLOR}
-        delta={percentDelta(projectsChange, true)}
+        delta={percentDelta(projectsChange, true, context)}
         footnote={translateWithParameters('analytics.summary.of_total', integer(totalProjects))}
         icon={<IconProject />}
+        info={translate('analytics.activity.projects_analyzed.info')}
         label={translate('analytics.activity.projects_analyzed')}
         {...drill(Drilldown.Projects)}
       >
@@ -227,86 +286,42 @@ function ActivityTiles({ activity, onSelect, queue, selected }: Readonly<TilesPr
       </StatTile>
       <StatTile
         color={STATUS_COLORS.success}
-        delta={
-          successRate === undefined || previousSuccessRate === undefined
-            ? undefined
-            : toDelta(
-                successRate - previousSuccessRate,
-                (r) => formatChange(r, ' pts'),
-                true,
-                context,
-              )
-        }
+        delta={successRateDelta(successRate, previousSuccessRate, context)}
         icon={<IconCheckCircle />}
+        info={translate('analytics.activity.success_rate.info')}
         label={translate('analytics.activity.success_rate')}
-        trend={timeline.map((bucket) =>
-          bucket.success + bucket.failed > 0
-            ? (bucket.success / (bucket.success + bucket.failed)) * 100
-            : undefined,
-        )}
+        trend={timeline.map(bucketSuccessRate)}
         {...drill(Drilldown.Failures)}
       >
         {successRate === undefined ? '-' : `${Math.round(successRate * 10) / 10}%`}
       </StatTile>
       <StatTile
         color={STATUS_COLORS.info}
-        delta={percentDelta(medianChange, false)}
-        footnote={
-          analyses.p90ExecutionTimeMs === undefined
-            ? undefined
-            : translateWithParameters(
-                'analytics.activity.p90_value',
-                formatDuration(analyses.p90ExecutionTimeMs),
-              )
-        }
+        delta={percentDelta(medianChange, false, context)}
+        footnote={durationNote('analytics.activity.p90_value', analyses.p90ExecutionTimeMs)}
         icon={<IconClock />}
+        info={translate('analytics.activity.median_time.info')}
         label={translate('analytics.activity.median_time')}
         trend={timeline.map(({ medianExecutionTimeMs }) => medianExecutionTimeMs)}
         {...drill(Drilldown.Slowest)}
       >
-        {analyses.medianExecutionTimeMs === undefined
-          ? '-'
-          : formatDuration(analyses.medianExecutionTimeMs)}
+        {durationOrDash(analyses.medianExecutionTimeMs)}
       </StatTile>
       <StatTile
         color={STATUS_COLORS.info}
-        footnote={
-          analyses.avgQueueTimeMs === undefined
-            ? undefined
-            : translateWithParameters(
-                'analytics.activity.average_value',
-                formatDuration(analyses.avgQueueTimeMs),
-              )
-        }
+        footnote={durationNote('analytics.activity.average_value', analyses.avgQueueTimeMs)}
         icon={<IconCalendar />}
+        info={translate('analytics.activity.queue_time.info')}
         label={translate('analytics.activity.queue_time')}
         {...drill(Drilldown.LongestWaits)}
       >
-        {analyses.medianQueueTimeMs === undefined
-          ? '-'
-          : formatDuration(analyses.medianQueueTimeMs)}
+        {durationOrDash(analyses.medianQueueTimeMs)}
       </StatTile>
       <StatTile
         color={slowQueue ? STATUS_COLORS.warning : MAGNITUDE_COLOR}
-        footnote={
-          queue === undefined
-            ? undefined
-            : [
-                translateWithParameters(
-                  'analytics.activity.in_progress',
-                  integer(queue.inProgress),
-                ),
-                queue.oldestPendingAgeMs === undefined
-                  ? undefined
-                  : translateWithParameters(
-                      'analytics.activity.oldest_pending',
-                      formatDuration(queue.oldestPendingAgeMs),
-                    ),
-              ]
-                .filter(Boolean)
-                .join(' · ')
-        }
+        footnote={queueFootnote(queue, integer)}
         icon={slowQueue ? <IconWarning /> : <IconClock />}
+        info={translate('analytics.activity.queued_now.info')}
         label={translate('analytics.activity.queued_now')}
         {...drill(Drilldown.Queued)}
       >

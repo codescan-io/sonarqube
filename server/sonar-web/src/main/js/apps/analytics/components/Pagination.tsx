@@ -32,11 +32,21 @@ import { useIsReport } from '../report';
 
 export const PAGE_SIZES = [10, 25, 50] as const;
 
+/** Deepest row the server returns for a paged analytics list (AnalyticsJson.MAX_RESULTS). */
+export const MAX_SERVER_RESULTS = 10_000;
+
+/** How many rows of a server-paged list can actually be fetched. */
+export function reachableTotal(total: number) {
+  return Math.min(total, MAX_SERVER_RESULTS);
+}
+
 interface Props {
   onChange: (page: number, pageSize: number) => void;
   /** 1-based. */
   page: number;
   pageSize: number;
+  /** Set for a list paged by the server, which returns only its first {@link MAX_SERVER_RESULTS} rows. */
+  serverPaged?: boolean;
   total: number;
 }
 
@@ -44,9 +54,16 @@ interface Props {
  * "11-20 of 2,345" with previous and next buttons, numbered pages around the current one, and a page size choice.
  * Only one page of rows is rendered at a time, however many projects the organization has.
  */
-export default function Pagination({ onChange, page, pageSize, total }: Readonly<Props>) {
+export default function Pagination({
+  onChange,
+  page,
+  pageSize,
+  serverPaged = false,
+  total,
+}: Readonly<Props>) {
   const isReport = useIsReport();
-  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const reachable = serverPaged ? reachableTotal(total) : total;
+  const pages = Math.max(1, Math.ceil(reachable / pageSize));
   if (isReport || total <= PAGE_SIZES[0]) {
     return null;
   }
@@ -66,6 +83,8 @@ export default function Pagination({ onChange, page, pageSize, total }: Readonly
           integer(last),
           integer(total),
         )}
+        {reachable < total &&
+          ` · ${translateWithParameters('analytics.pagination.limited', integer(reachable))}`}
       </Text>
       <ul className="sw-flex sw-items-center sw-gap-1">
         <li>
@@ -77,14 +96,13 @@ export default function Pagination({ onChange, page, pageSize, total }: Readonly
             variety={ButtonVariety.DefaultGhost}
           />
         </li>
-        {pageNumbers(page, pages).map((number, i) =>
+        {pageItems(page, pages).map(({ key, number }) =>
           number === undefined ? (
-            // eslint-disable-next-line react/no-array-index-key
-            <li aria-hidden className="sw-px-1" key={`gap-${i}`}>
+            <li aria-hidden className="sw-px-1" key={key}>
               …
             </li>
           ) : (
-            <li key={number}>
+            <li key={key}>
               <PageButton
                 aria-current={number === page ? 'page' : undefined}
                 aria-label={translateWithParameters('analytics.pagination.page', number)}
@@ -128,6 +146,21 @@ export function pageNumbers(page: number, pages: number): Array<number | undefin
     result.push(n);
   });
   return result;
+}
+
+/**
+ * The page numbers with a React key each: a page is keyed by its number, and a gap by the page it follows, so the
+ * keys stay the same while the gaps do.
+ */
+function pageItems(page: number, pages: number): Array<{ key: string; number?: number }> {
+  let previous = 0;
+  return pageNumbers(page, pages).map((number) => {
+    if (number === undefined) {
+      return { key: `gap-after-${previous}` };
+    }
+    previous = number;
+    return { key: String(number), number };
+  });
 }
 
 const PageButton = styled.button`

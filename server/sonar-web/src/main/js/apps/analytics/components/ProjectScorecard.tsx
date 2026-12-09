@@ -147,15 +147,58 @@ export default function ProjectScorecard(props: Readonly<Props>) {
   );
 }
 
+/** What the quality gate indicator shows for a quality gate status: none unless it passed or failed. */
+const QUALITY_GATE_INDICATORS = new Map<string, 'OK' | 'ERROR'>([
+  ['OK', 'OK'],
+  ['ERROR', 'ERROR'],
+]);
+
+/** The label key under analytics.status for a quality gate status: not available unless it passed or failed. */
+const QUALITY_GATE_LABELS = new Map<string, string>([
+  ['OK', 'passed'],
+  ['ERROR', 'failed'],
+]);
+
+/** The quality gate status the indicator shows. */
+function qualityGateIndicator(qualityGate?: string) {
+  return (
+    (qualityGate === undefined ? undefined : QUALITY_GATE_INDICATORS.get(qualityGate)) ?? 'NONE'
+  );
+}
+
+/** The label of a quality gate status. */
+function qualityGateLabel(qualityGate?: string) {
+  return translate(
+    'analytics.status',
+    (qualityGate === undefined ? undefined : QUALITY_GATE_LABELS.get(qualityGate)) ??
+      'not_available',
+  );
+}
+
+/** A measure formatted as given, or a dash when there is none. */
+function formatOptional(raw: string | undefined, type: MetricType) {
+  return raw === undefined ? '-' : formatMeasure(raw, type);
+}
+
+/** The letter of a rating, from 1 (A) to 5 (E); none without a rating. */
+function ratingLetter(rating?: string) {
+  return rating ? RATING_LABELS[Math.round(Number(rating)) - 1] : undefined;
+}
+
+/** Why a project is not ready to ship, in words. */
+function reasonText(reason: ReadinessReason, criticalVulnerabilities: number) {
+  return reason === ReadinessReason.CriticalVulnerabilities
+    ? translateWithParameters(
+        'analytics.scorecard.reason.critical_vulnerabilities',
+        criticalVulnerabilities,
+      )
+    : translate('analytics.scorecard.reason', reason);
+}
+
 function ScorecardBody(
   props: Readonly<{ analysisDate?: string; data: ScorecardData; projectKey: string }>,
 ) {
   const { data, projectKey } = props;
-  const { measures } = data;
-  const value = (metric: string) => measures[metric]?.value;
-  const newValue = (metric: string) => measures[metric]?.period?.value;
-  const integer = (raw?: string) =>
-    raw === undefined ? '-' : formatMeasure(raw, MetricType.Integer);
   const analysisDate =
     props.analysisDate ?? data.lastTask?.executedAt ?? data.lastTask?.submittedAt;
   const { ready, reasons } = getReadiness({
@@ -168,166 +211,172 @@ function ScorecardBody(
 
   return (
     <div className="sw-flex sw-flex-col sw-gap-6">
-      <Verdict
-        role="status"
-        style={{
-          backgroundColor: tint(ready ? STATUS_COLORS.success : STATUS_COLORS.danger, 10),
-          borderColor: ready ? STATUS_COLORS.success : STATUS_COLORS.danger,
-        }}
-      >
-        <span
-          className="sw-text-[1.5rem] sw-flex"
-          style={{ color: ready ? STATUS_COLORS.success : STATUS_COLORS.danger }}
-        >
-          {ready ? <IconCheckCircle /> : <IconError />}
-        </span>
-        <div>
-          <p className="sw-heading-sm">
-            {translate(ready ? 'analytics.scorecard.ready' : 'analytics.scorecard.not_ready')}
-          </p>
-          {reasons.length > 0 && (
-            <ul className="sw-mt-1 sw-list-disc sw-pl-5">
-              {reasons.map((reason) => (
-                <li key={reason}>
-                  <Text>
-                    {reason === ReadinessReason.CriticalVulnerabilities
-                      ? translateWithParameters(
-                          'analytics.scorecard.reason.critical_vulnerabilities',
-                          data.criticalVulnerabilities,
-                        )
-                      : translate('analytics.scorecard.reason', reason)}
-                  </Text>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </Verdict>
+      <ScorecardVerdict
+        criticalVulnerabilities={data.criticalVulnerabilities}
+        ready={ready}
+        reasons={reasons}
+      />
+      <QualityGateSection conditions={data.conditions} qualityGate={data.qualityGate} />
+      <RatingsSection measures={data.measures} />
+      <FiguresSection analysisDate={analysisDate} data={data} />
+      <ScorecardLinks projectKey={projectKey} />
+    </div>
+  );
+}
 
-      <section>
-        <h4 className="sw-heading-xs sw-mb-2">{translate('analytics.chart.quality_gate')}</h4>
-        <div className="sw-flex sw-items-center sw-gap-2">
-          <QualityGateIndicator
-            size="sm"
-            status={
-              data.qualityGate === 'OK' || data.qualityGate === 'ERROR' ? data.qualityGate : 'NONE'
-            }
-          />
-          <Text>
-            {translate(
-              'analytics.status',
-              data.qualityGate === 'OK'
-                ? 'passed'
-                : data.qualityGate === 'ERROR'
-                  ? 'failed'
-                  : 'not_available',
-            )}
-          </Text>
-        </div>
-        {data.conditions.length > 0 && (
-          <ul className="sw-mt-2 sw-flex sw-flex-col sw-gap-1">
-            {data.conditions.map((condition) => (
-              <li key={`${condition.metricKey}-${condition.periodIndex}`}>
-                <Text>
-                  {translateWithParameters(
-                    'analytics.scorecard.failed_condition',
-                    translate('metric', condition.metricKey, 'name'),
-                    condition.actualValue,
-                    condition.errorThreshold,
-                  )}
-                </Text>
+/** Whether the project can ship, and if not, why. */
+function ScorecardVerdict({
+  criticalVulnerabilities,
+  ready,
+  reasons,
+}: Readonly<{ criticalVulnerabilities: number; ready: boolean; reasons: ReadinessReason[] }>) {
+  const color = ready ? STATUS_COLORS.success : STATUS_COLORS.danger;
+  return (
+    <Verdict role="status" style={{ backgroundColor: tint(color, 10), borderColor: color }}>
+      <span className="sw-text-[1.5rem] sw-flex" style={{ color }}>
+        {ready ? <IconCheckCircle /> : <IconError />}
+      </span>
+      <div>
+        <p className="sw-heading-sm">
+          {translate(ready ? 'analytics.scorecard.ready' : 'analytics.scorecard.not_ready')}
+        </p>
+        {reasons.length > 0 && (
+          <ul className="sw-mt-1 sw-list-disc sw-pl-5">
+            {reasons.map((reason) => (
+              <li key={reason}>
+                <Text>{reasonText(reason, criticalVulnerabilities)}</Text>
               </li>
             ))}
           </ul>
         )}
-      </section>
+      </div>
+    </Verdict>
+  );
+}
 
-      <section className="sw-grid sw-grid-cols-3 sw-gap-4">
-        {RATINGS.map(({ key, label }) => {
-          const rating = value(key);
-          return (
-            <Figure key={key}>
-              <MetricsRatingBadge
-                label={translate(label)}
-                rating={rating ? RATING_LABELS[Math.round(Number(rating)) - 1] : undefined}
-                size="md"
-              />
-              <Text>{translate(label)}</Text>
-            </Figure>
-          );
-        })}
-      </section>
+/** The quality gate status, with the conditions that failed. */
+function QualityGateSection({
+  conditions,
+  qualityGate,
+}: Readonly<{ conditions: QualityGateProjectStatusCondition[]; qualityGate?: string }>) {
+  return (
+    <section>
+      <h4 className="sw-heading-xs sw-mb-2">{translate('analytics.chart.quality_gate')}</h4>
+      <div className="sw-flex sw-items-center sw-gap-2">
+        <QualityGateIndicator size="sm" status={qualityGateIndicator(qualityGate)} />
+        <Text>{qualityGateLabel(qualityGate)}</Text>
+      </div>
+      {conditions.length > 0 && (
+        <ul className="sw-mt-2 sw-flex sw-flex-col sw-gap-1">
+          {conditions.map((condition) => (
+            <li key={`${condition.metricKey}-${condition.periodIndex}`}>
+              <Text>
+                {translateWithParameters(
+                  'analytics.scorecard.failed_condition',
+                  translate('metric', condition.metricKey, 'name'),
+                  condition.actualValue,
+                  condition.errorThreshold,
+                )}
+              </Text>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
-      <section className="sw-grid sw-grid-cols-4 sw-gap-4">
-        <Stat
-          label={translate('analytics.quality.open_issues')}
-          value={integer(value('violations'))}
-        />
-        <Stat
-          label={translate('analytics.scorecard.new_issues')}
-          value={integer(newValue('new_violations') ?? value('new_violations'))}
-        />
-        <Stat
-          label={translateWithParameters(
-            'analytics.scorecard.critical_vulnerabilities',
-            SLA_SEVERITIES.length,
-          )}
-          value={formatMeasure(data.criticalVulnerabilities, MetricType.Integer)}
-        />
-        <Stat
-          label={translate('analytics.scorecard.hotspots')}
-          value={integer(value('security_hotspots'))}
-        />
-        <Stat
-          label={translate('metric.coverage.name')}
-          value={
-            value('coverage') === undefined
-              ? '-'
-              : formatMeasure(value('coverage'), MetricType.Percent)
-          }
-        />
-        <Stat
-          label={translate('metric.duplicated_lines_density.name')}
-          value={
-            value('duplicated_lines_density') === undefined
-              ? '-'
-              : formatMeasure(value('duplicated_lines_density'), MetricType.Percent)
-          }
-        />
-        <Stat
-          label={translate('metric.ncloc.name')}
-          value={
-            value('ncloc') === undefined
-              ? '-'
-              : formatMeasure(value('ncloc'), MetricType.ShortInteger)
-          }
-        />
-        <div className="sw-flex sw-flex-col">
-          <Text isSubdued>{translate('analytics.table.last_analysis')}</Text>
-          {analysisDate ? (
-            <Text className="sw-typo-semibold">
-              <DateTimeFormatter date={analysisDate} short />
-              {' · '}
-              {translate('background_task.status', data.lastTask?.status ?? '')}
-            </Text>
-          ) : (
-            <Text>-</Text>
-          )}
-        </div>
-      </section>
+/** The reliability, security and maintainability ratings. */
+function RatingsSection({ measures }: Readonly<{ measures: Record<string, Measure> }>) {
+  return (
+    <section className="sw-grid sw-grid-cols-3 sw-gap-4">
+      {RATINGS.map(({ key, label }) => (
+        <Figure key={key}>
+          <MetricsRatingBadge
+            label={translate(label)}
+            rating={ratingLetter(measures[key]?.value)}
+            size="md"
+          />
+          <Text>{translate(label)}</Text>
+        </Figure>
+      ))}
+    </section>
+  );
+}
 
-      <section className="sw-flex sw-gap-6">
-        <LinkStandalone to={getProjectUrl(projectKey)}>
-          {translate('analytics.scorecard.open_project')}
-        </LinkStandalone>
-        <LinkStandalone to={getComponentIssuesUrl(projectKey, { issueStatuses: 'OPEN,CONFIRMED' })}>
-          {translate('analytics.chart.view_issues')}
-        </LinkStandalone>
-        <LinkStandalone to={getComponentBackgroundTaskUrl(projectKey)}>
-          {translate('background_tasks.page')}
-        </LinkStandalone>
-      </section>
-    </div>
+/** The issue, vulnerability, hotspot, coverage, duplication and size figures, and the last analysis. */
+function FiguresSection({
+  analysisDate,
+  data,
+}: Readonly<{ analysisDate?: string; data: ScorecardData }>) {
+  const { measures } = data;
+  const value = (metric: string) => measures[metric]?.value;
+  return (
+    <section className="sw-grid sw-grid-cols-4 sw-gap-4">
+      <Stat
+        label={translate('analytics.quality.open_issues')}
+        value={formatOptional(value('violations'), MetricType.Integer)}
+      />
+      <Stat
+        label={translate('analytics.scorecard.new_issues')}
+        value={formatOptional(
+          measures.new_violations?.period?.value ?? value('new_violations'),
+          MetricType.Integer,
+        )}
+      />
+      <Stat
+        label={translateWithParameters(
+          'analytics.scorecard.critical_vulnerabilities',
+          SLA_SEVERITIES.length,
+        )}
+        value={formatMeasure(data.criticalVulnerabilities, MetricType.Integer)}
+      />
+      <Stat
+        label={translate('analytics.scorecard.hotspots')}
+        value={formatOptional(value('security_hotspots'), MetricType.Integer)}
+      />
+      <Stat
+        label={translate('metric.coverage.name')}
+        value={formatOptional(value('coverage'), MetricType.Percent)}
+      />
+      <Stat
+        label={translate('metric.duplicated_lines_density.name')}
+        value={formatOptional(value('duplicated_lines_density'), MetricType.Percent)}
+      />
+      <Stat
+        label={translate('metric.ncloc.name')}
+        value={formatOptional(value('ncloc'), MetricType.ShortInteger)}
+      />
+      <div className="sw-flex sw-flex-col">
+        <Text isSubdued>{translate('analytics.table.last_analysis')}</Text>
+        {analysisDate ? (
+          <Text className="sw-typo-semibold">
+            <DateTimeFormatter date={analysisDate} short />
+            {' · '}
+            {translate('background_task.status', data.lastTask?.status ?? '')}
+          </Text>
+        ) : (
+          <Text>-</Text>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Where to go next: the project, its open issues and its background tasks. */
+function ScorecardLinks({ projectKey }: Readonly<{ projectKey: string }>) {
+  return (
+    <section className="sw-flex sw-gap-6">
+      <LinkStandalone to={getProjectUrl(projectKey)}>
+        {translate('analytics.scorecard.open_project')}
+      </LinkStandalone>
+      <LinkStandalone to={getComponentIssuesUrl(projectKey, { issueStatuses: 'OPEN,CONFIRMED' })}>
+        {translate('analytics.chart.view_issues')}
+      </LinkStandalone>
+      <LinkStandalone to={getComponentBackgroundTaskUrl(projectKey)}>
+        {translate('background_tasks.page')}
+      </LinkStandalone>
+    </section>
   );
 }
 

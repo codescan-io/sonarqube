@@ -69,8 +69,9 @@ import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { getComponentIssuesUrl } from '../../../helpers/urls';
 import { Analysis } from '../../../types/project-activity';
 import { CsvTable, exportFileName, fetchAllPages } from '../csv';
-import { scanChangesTable, scanIssuesTable, userLabel } from '../governance';
+import { countOf, scanChangesTable, scanIssuesTable, userLabel } from '../governance';
 import { useIsReport } from '../report';
+import { scrollBelowHeader } from '../scroll';
 import { SEVERITIES } from '../utils';
 import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, STATUS_COLORS } from './charts/colors';
@@ -142,40 +143,43 @@ interface Props {
   selection?: ScanSelection;
 }
 
-/**
- * Compares the latest analysis of a project, or any analysis, with any earlier one: what moved, which findings are new,
- * which were remediated, and which were reclassified or excepted in between. Each list is paged by the server, so a
- * comparison of thousands of findings stays quick, and exports in full as CSV.
- */
-export default function ScanComparisonPanel({
-  onSelectionChange,
-  organization,
-  selection: initialSelection = NO_SCAN_SELECTION,
-}: Readonly<Props>) {
-  const isReport = useIsReport();
-  const [projects, setProjects] = React.useState<Array<{ label: string; value: string }>>([]);
-  const [selection, setSelection] = React.useState(initialSelection);
-  const [analyses, setAnalyses] = React.useState<Analysis[]>([]);
-  const [comparison, setComparison] = React.useState<ScanComparison>();
-  const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState(false);
-  const { base, current, project } = selection;
+type ProjectOption = { label: string; value: string };
 
-  const update = (changes: Partial<ScanSelection>) => {
-    const next = { ...selection, ...changes };
-    setSelection(next);
-    onSelectionChange?.(next);
-  };
+/** The project search filter: a query of fewer than two characters lists any project. */
+function projectFilter(query: string) {
+  return query.length >= 2 ? `query = "${query.replace(/"/g, '')}"` : undefined;
+}
+
+/** The selection with the analysis before the latest one as base, when its project is still picked with no base. */
+function withDefaultBase(latest: ScanSelection, project: string, analyses: Analysis[]) {
+  if (latest.project !== project || latest.base !== null) {
+    return undefined;
+  }
+  return { ...latest, base: analyses[1]?.key ?? null };
+}
+
+/** The projects to pick from, searched by name: only the answer to the latest query is shown. */
+function useProjectSearch(organization: string, isReport: boolean) {
+  const [projects, setProjects] = React.useState<ProjectOption[]>([]);
+  const searchRequest = React.useRef(0);
 
   const search = React.useCallback(
     (query: string) => {
+      // only the answer to the latest query is shown, whatever order the answers come back in
+      searchRequest.current += 1;
+      const request = searchRequest.current;
+      const show = (found: ProjectOption[]) => {
+        if (request === searchRequest.current) {
+          setProjects(found);
+        }
+      };
       searchProjects({
         organization,
-        filter: query.length >= 2 ? `query = "${query.replace(/"/g, '')}"` : undefined,
+        filter: projectFilter(query),
         ps: PROJECTS_SHOWN,
       }).then(
-        ({ components }) => setProjects(components.map((c) => ({ label: c.name, value: c.key }))),
-        () => setProjects([]),
+        ({ components }) => show(components.map((c) => ({ label: c.name, value: c.key }))),
+        () => show([]),
       );
     },
     [organization],
@@ -187,32 +191,73 @@ export default function ScanComparisonPanel({
     }
   }, [isReport, search]);
 
+  return { projects, search };
+}
+
+/**
+ * The analyses of the picked project. Once they load, the analysis before the latest one becomes the base, unless the
+ * user picked another project or a base in the meantime.
+ */
+function useProjectAnalyses(
+  project: string | null,
+  selectionRef: React.MutableRefObject<ScanSelection>,
+  setSelection: (selection: ScanSelection) => void,
+  onSelectionChange?: (selection: ScanSelection) => void,
+) {
+  const [analyses, setAnalyses] = React.useState<Analysis[]>([]);
+
   React.useEffect(() => {
     setAnalyses([]);
     if (!project) {
-      return;
+      return undefined;
     }
+    // the answer for a project the user has since left is dropped
+    let active = true;
     getProjectActivity({ project, ps: ANALYSES_SHOWN }).then(
       (result) => {
+        if (!active) {
+          return;
+        }
         setAnalyses(result.analyses);
         // the analysis before the latest one is the usual question: what did the last scan change
-        setSelection((sel) => {
-          if (sel.project !== project || sel.base !== null) {
-            return sel;
-          }
-          const next = { ...sel, base: result.analyses[1]?.key ?? null };
+        const next = withDefaultBase(selectionRef.current, project, result.analyses);
+        if (next) {
+          setSelection(next);
           onSelectionChange?.(next);
-          return next;
-        });
+        }
       },
-      () => setAnalyses([]),
+      () => {
+        if (active) {
+          setAnalyses([]);
+        }
+      },
     );
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the project changes
   }, [project]);
 
+  return analyses;
+}
+
+/** The comparison of the picked analyses, reloaded whenever the selection changes. */
+function useComparison(
+  organization: string,
+  project: string | null,
+  base: string | null,
+  current: string | null,
+) {
+  const [comparison, setComparison] = React.useState<ScanComparison>();
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState(false);
+
   React.useEffect(() => {
     if (!project || !base) {
+      // nothing to compare: a comparison still on its way for the previous selection is dropped, so it stops loading
       setComparison(undefined);
+      setLoading(false);
+      setError(false);
       return undefined;
     }
     let active = true;
@@ -242,73 +287,53 @@ export default function ScanComparisonPanel({
     };
   }, [organization, project, base, current]);
 
-  const currentDate = analyses.find((a) => a.key === current)?.date ?? analyses[0]?.date;
-  const olderAnalyses = analyses.filter((a) => !currentDate || a.date < currentDate);
+  return { comparison, error, loading };
+}
+
+/**
+ * Compares the latest analysis of a project, or any analysis, with any earlier one: what moved, which findings are new,
+ * which were remediated, and which were reclassified or excepted in between. Each list is paged by the server, so a
+ * comparison of thousands of findings stays quick, and exports in full as CSV.
+ */
+export default function ScanComparisonPanel({
+  onSelectionChange,
+  organization,
+  selection: initialSelection = NO_SCAN_SELECTION,
+}: Readonly<Props>) {
+  const isReport = useIsReport();
+  const [selection, setSelection] = React.useState(initialSelection);
+  const { base, current, project } = selection;
+  // The latest selection, for answers that arrive after the user picked something else
+  const selectionRef = React.useRef(selection);
+  selectionRef.current = selection;
+  const { projects, search } = useProjectSearch(organization, isReport);
+  const analyses = useProjectAnalyses(project, selectionRef, setSelection, onSelectionChange);
+  const { comparison, error, loading } = useComparison(organization, project, base, current);
+
+  const update = (changes: Partial<ScanSelection>) => {
+    const next = { ...selection, ...changes };
+    setSelection(next);
+    onSelectionChange?.(next);
+  };
 
   return (
     <section>
       {!isReport && (
-        <Card className="sw-flex sw-flex-wrap sw-items-end sw-gap-4 sw-mb-6">
-          <SelectAsync
-            className="sw-w-abs-300"
-            data={projects}
-            label={translate('analytics.governance.scan.project')}
-            onChange={(value) => update({ project: value, base: null, current: null })}
-            onSearch={search}
-            placeholder={translate('analytics.governance.scan.project.placeholder')}
-            size={InputSize.Large}
-            value={project}
-            valueIcon={<IconProject />}
-          />
-          <Select
-            className="sw-w-abs-300"
-            data={olderAnalyses.map((a) => ({ label: analysisLabel(a), value: a.key }))}
-            isDisabled={olderAnalyses.length === 0}
-            isNotClearable
-            label={translate('analytics.governance.scan.base')}
-            onChange={(value) => update({ base: value })}
-            size={InputSize.Large}
-            value={base}
-          />
-          <Arrow aria-hidden>
-            <IconArrowRight />
-          </Arrow>
-          <Select
-            className="sw-w-abs-300"
-            data={analyses.map((a, i) => ({
-              label:
-                i === 0
-                  ? translateWithParameters('analytics.governance.scan.latest', analysisLabel(a))
-                  : analysisLabel(a),
-              value: a.key,
-            }))}
-            isDisabled={analyses.length === 0}
-            label={translate('analytics.governance.scan.current')}
-            onChange={(value) => update({ current: value })}
-            placeholder={translate('analytics.governance.scan.latest_placeholder')}
-            size={InputSize.Large}
-            value={current}
-          />
-        </Card>
+        <ScanPicker
+          analyses={analyses}
+          onSearch={search}
+          onUpdate={update}
+          projects={projects}
+          selection={selection}
+        />
       )}
 
-      {error && (
-        <FlagMessage className="sw-mb-4" variant="error">
-          {translate('analytics.governance.scan.error')}
-        </FlagMessage>
-      )}
-      {project && analyses.length === 1 && (
-        <Text isSubdued>{translate('analytics.governance.scan.single_analysis')}</Text>
-      )}
-      {!project && (
-        <Text isSubdued>
-          {translate(
-            isReport
-              ? 'analytics.governance.scan.none_selected'
-              : 'analytics.governance.scan.pick_project',
-          )}
-        </Text>
-      )}
+      <ScanMessages
+        analysisCount={analyses.length}
+        error={error}
+        isReport={isReport}
+        project={project}
+      />
       {comparison === undefined ? (
         <Spinner loading={loading} />
       ) : (
@@ -326,6 +351,109 @@ export default function ScanComparisonPanel({
         </div>
       )}
     </section>
+  );
+}
+
+/** The analyses to compare with: the ones before the current analysis, or before the latest one when none is picked. */
+function olderAnalysesThan(analyses: Analysis[], current: string | null) {
+  const currentDate = analyses.find((a) => a.key === current)?.date ?? analyses[0]?.date;
+  return analyses.filter((a) => !currentDate || a.date < currentDate);
+}
+
+/** The analyses to compare, the latest one labelled as such. */
+function currentAnalysisOptions(analyses: Analysis[]) {
+  return analyses.map((a, i) => ({
+    label:
+      i === 0
+        ? translateWithParameters('analytics.governance.scan.latest', analysisLabel(a))
+        : analysisLabel(a),
+    value: a.key,
+  }));
+}
+
+/** The project, base analysis and compared analysis pickers. */
+function ScanPicker({
+  analyses,
+  onSearch,
+  onUpdate,
+  projects,
+  selection,
+}: Readonly<{
+  analyses: Analysis[];
+  onSearch: (query: string) => void;
+  onUpdate: (changes: Partial<ScanSelection>) => void;
+  projects: ProjectOption[];
+  selection: ScanSelection;
+}>) {
+  const { base, current, project } = selection;
+  const olderAnalyses = olderAnalysesThan(analyses, current);
+  return (
+    <Card className="sw-flex sw-flex-wrap sw-items-end sw-gap-4 sw-mb-6">
+      <SelectAsync
+        className="sw-w-abs-300"
+        data={projects}
+        label={translate('analytics.governance.scan.project')}
+        onChange={(value) => onUpdate({ project: value, base: null, current: null })}
+        onSearch={onSearch}
+        placeholder={translate('analytics.governance.scan.project.placeholder')}
+        size={InputSize.Large}
+        value={project}
+        valueIcon={<IconProject />}
+      />
+      <Select
+        className="sw-w-abs-300"
+        data={olderAnalyses.map((a) => ({ label: analysisLabel(a), value: a.key }))}
+        isDisabled={olderAnalyses.length === 0}
+        isNotClearable
+        label={translate('analytics.governance.scan.base')}
+        onChange={(value) => onUpdate({ base: value })}
+        size={InputSize.Large}
+        value={base}
+      />
+      <Arrow aria-hidden>
+        <IconArrowRight />
+      </Arrow>
+      <Select
+        className="sw-w-abs-300"
+        data={currentAnalysisOptions(analyses)}
+        isDisabled={analyses.length === 0}
+        label={translate('analytics.governance.scan.current')}
+        onChange={(value) => onUpdate({ current: value })}
+        placeholder={translate('analytics.governance.scan.latest_placeholder')}
+        size={InputSize.Large}
+        value={current}
+      />
+    </Card>
+  );
+}
+
+/** Why there is no comparison to show yet, or that it failed to load. */
+function ScanMessages({
+  analysisCount,
+  error,
+  isReport,
+  project,
+}: Readonly<{ analysisCount: number; error: boolean; isReport: boolean; project: string | null }>) {
+  return (
+    <>
+      {error && (
+        <FlagMessage className="sw-mb-4" variant="error">
+          {translate('analytics.governance.scan.error')}
+        </FlagMessage>
+      )}
+      {project && analysisCount === 1 && (
+        <Text isSubdued>{translate('analytics.governance.scan.single_analysis')}</Text>
+      )}
+      {!project && (
+        <Text isSubdued>
+          {translate(
+            isReport
+              ? 'analytics.governance.scan.none_selected'
+              : 'analytics.governance.scan.pick_project',
+          )}
+        </Text>
+      )}
+    </>
   );
 }
 
@@ -348,7 +476,9 @@ function ComparisonView({
   };
   const open = (value: ScanList) => () => {
     setList(value);
-    findings.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    if (findings.current) {
+      scrollBelowHeader(findings.current);
+    }
   };
 
   return (
@@ -369,6 +499,7 @@ function ComparisonView({
             integer(newIssues.open),
           )}
           icon={<IconBug />}
+          info={translate('analytics.governance.scan.new.info')}
           label={translate('analytics.governance.scan.new')}
           onClick={isReport ? undefined : open(ScanList.New)}
         >
@@ -382,6 +513,7 @@ function ComparisonView({
               : translate('analytics.governance.scan.remediated.incomplete')
           }
           icon={<IconCheckCircle />}
+          info={translate('analytics.governance.scan.remediated.info')}
           label={translate('analytics.governance.scan.remediated')}
           onClick={isReport ? undefined : open(ScanList.Remediated)}
         >
@@ -395,6 +527,7 @@ function ComparisonView({
             integer(severityChanges.lowered),
           )}
           icon={<IconArrowUpRight />}
+          info={translate('analytics.governance.scan.severity.info')}
           label={translate('analytics.governance.scan.severity')}
           onClick={isReport ? undefined : open(ScanList.SeverityChanges)}
         >
@@ -409,12 +542,15 @@ function ComparisonView({
             integer(exceptionChanges.reopened),
           )}
           icon={<IconWarning />}
+          info={translate('analytics.governance.scan.exceptions.info')}
           label={translate('analytics.governance.scan.exceptions')}
           onClick={isReport ? undefined : open(ScanList.ExceptionChanges)}
         >
           {integer(counts[ScanList.ExceptionChanges])}
         </StatTile>
       </div>
+
+      <SeverityChangesCard comparison={comparison} organization={organization} />
 
       <MeasuresCard comparison={comparison} organization={organization} />
 
@@ -457,6 +593,174 @@ function remediatedNote(comparison: ScanComparison) {
         'analytics.governance.scan.remediated.note',
         comparison.remediated.retentionDays,
       );
+}
+
+type ChangeRow = {
+  key: string;
+  label: string;
+  /** How a positive value reads: an increase in the issue count is bad, a decrease good. */
+  sign: 'up-is-bad' | 'neutral';
+  total: number;
+  values: Record<string, number | undefined>;
+};
+
+function severityChangeRows(comparison: ScanComparison): ChangeRow[] {
+  const { newIssues, remediated, severityChanges } = comparison;
+  const bySeverity = (matrix: ScanComparison['newIssues']['byType']) =>
+    Object.fromEntries(
+      SEVERITIES.map((severity) => [severity, countOf(matrix, undefined, severity)]),
+    );
+  const added = bySeverity(newIssues.byType);
+  const fixed = bySeverity(remediated.byType);
+  return [
+    {
+      key: 'new',
+      label: translate('analytics.governance.scan.new'),
+      sign: 'up-is-bad',
+      total: newIssues.total,
+      values: added,
+    },
+    {
+      key: 'remediated',
+      label: translate('analytics.governance.scan.remediated'),
+      // Stored as a decrease in the issue count, so a negative value reads as good, as on the net row.
+      sign: 'up-is-bad',
+      total: -remediated.total,
+      values: Object.fromEntries(SEVERITIES.map((severity) => [severity, -fixed[severity]])),
+    },
+    {
+      key: 'net',
+      label: translate('analytics.governance.scan.net_change'),
+      sign: 'up-is-bad',
+      total: newIssues.total - remediated.total,
+      values: Object.fromEntries(
+        SEVERITIES.map((severity) => [severity, added[severity] - fixed[severity]]),
+      ),
+    },
+    {
+      key: 'severity',
+      label: translate('analytics.governance.scan.severity'),
+      sign: 'neutral',
+      total: severityChanges.total,
+      values: Object.fromEntries(
+        SEVERITIES.map((severity) => [
+          severity,
+          severityChanges.bySeverity ? (severityChanges.bySeverity[severity] ?? 0) : undefined,
+        ]),
+      ),
+    },
+  ];
+}
+
+function severityChangesTable(comparison: ScanComparison): CsvTable {
+  return {
+    header: [
+      translate('analytics.governance.scan.change_type'),
+      translate('total'),
+      ...SEVERITIES.map((severity) => translate('severity', severity)),
+    ],
+    rows: severityChangeRows(comparison).map((row) => [
+      row.label,
+      row.total,
+      ...SEVERITIES.map((severity) => row.values[severity]),
+    ]),
+  };
+}
+
+/** Whether a change reads as bad for its row; undefined for a row that is neither good nor bad. */
+function isBadChange(sign: ChangeRow['sign'], value: number) {
+  return sign === 'up-is-bad' ? value > 0 : undefined;
+}
+
+/** A change as shown: its size alone for a row that is neither good nor bad, with its sign otherwise. */
+function signedChange(sign: ChangeRow['sign'], value: number) {
+  const size = formatMeasure(Math.abs(value), MetricType.Integer);
+  if (sign === 'neutral') {
+    return size;
+  }
+  return `${value > 0 ? '+' : '−'}${size}`;
+}
+
+/** The color of a change: red when bad, green when good, none for a row that is neither good nor bad. */
+function changeColor(sign: ChangeRow['sign'], value: number) {
+  const bad = isBadChange(sign, value);
+  if (bad === undefined) {
+    return undefined;
+  }
+  return bad ? 'var(--echoes-color-text-danger)' : 'var(--echoes-color-text-success)';
+}
+
+/** A count of the severity table: a dash when unknown, a plain 0, or the change colored by whether it is good. */
+function changeCell(sign: ChangeRow['sign'], value: number | undefined, strong = false) {
+  if (value === undefined) {
+    return <Text isSubdued>-</Text>;
+  }
+  if (value === 0) {
+    return <Text isSubdued>0</Text>;
+  }
+  return (
+    <span
+      className={strong ? 'sw-typo-semibold' : undefined}
+      style={{ color: changeColor(sign, value) }}
+    >
+      {signedChange(sign, value)}
+    </span>
+  );
+}
+
+/**
+ * The comparison at a glance, by severity: what the analyses in between raised, what they remediated, the net change,
+ * and how many issues changed severity, counted by the severity they ended with.
+ */
+function SeverityChangesCard({
+  comparison,
+  organization,
+}: Readonly<{ comparison: ScanComparison; organization: string }>) {
+  const rows = severityChangeRows(comparison);
+
+  return (
+    <ChartCard
+      action={
+        <ExportCsvButton
+          fileName={exportFileName(
+            `scan-comparison-${comparison.project.key}-by-severity`,
+            organization,
+          )}
+          getTable={() => severityChangesTable(comparison)}
+        />
+      }
+      className="sw-mb-6"
+      description={translate('analytics.governance.scan.by_severity.description')}
+      title={translate('analytics.governance.scan.by_severity')}
+    >
+      <Table
+        columnCount={SEVERITIES.length + 2}
+        header={
+          <TableRow>
+            <ContentCell>{translate('analytics.governance.scan.change_type')}</ContentCell>
+            <NumericalCell>{translate('total')}</NumericalCell>
+            {SEVERITIES.map((severity) => (
+              <NumericalCell key={severity}>{translate('severity', severity)}</NumericalCell>
+            ))}
+          </TableRow>
+        }
+      >
+        {rows.map((row) => (
+          <TableRow key={row.key}>
+            <ContentCell>
+              {row.key === 'net' ? <strong>{row.label}</strong> : row.label}
+            </ContentCell>
+            <NumericalCell>{changeCell(row.sign, row.total, true)}</NumericalCell>
+            {SEVERITIES.map((severity) => (
+              <NumericalCell key={severity}>
+                {changeCell(row.sign, row.values[severity])}
+              </NumericalCell>
+            ))}
+          </TableRow>
+        ))}
+      </Table>
+    </ChartCard>
+  );
 }
 
 function MeasuresCard({
@@ -612,10 +916,81 @@ type Page =
   | { changes: ScanChange[]; issues?: undefined; paging: AnalyticsPaging }
   | { changes?: undefined; issues: AnalyticsIssue[]; paging: AnalyticsPaging };
 
-function loadPage(request: ScanComparisonRequest, list: ScanList, p: number, ps: number) {
+function loadPage(
+  request: ScanComparisonRequest,
+  list: ScanList,
+  p: number,
+  ps: number,
+): Promise<Page> {
   return isIssueList(list)
     ? getScanComparisonIssues({ ...request, list, p, ps })
     : getScanComparisonChanges({ ...request, list, p, ps });
+}
+
+/** One page of a list of the comparison, reloaded whenever the list, the comparison or the page changes. */
+function useFindingsPage(
+  request: ScanComparisonRequest,
+  list: ScanList,
+  page: number,
+  pageSize: number,
+) {
+  const [data, setData] = React.useState<Page>();
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(false);
+    loadPage(request, list, page, pageSize).then(
+      (result) => {
+        if (active) {
+          setData(result);
+          setLoading(false);
+        }
+      },
+      () => {
+        if (active) {
+          setError(true);
+          setLoading(false);
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the request is rebuilt on every render
+  }, [
+    list,
+    page,
+    pageSize,
+    request.organization,
+    request.project,
+    request.baseAnalysis,
+    request.analysis,
+  ]);
+
+  return { data, error, loading };
+}
+
+/** Every row of a list of the comparison, for the CSV export. */
+async function exportFindings(request: ScanComparisonRequest, list: ScanList): Promise<CsvTable> {
+  if (isIssueList(list)) {
+    const { items, truncated } = await fetchAllPages((p, ps) =>
+      getScanComparisonIssues({ ...request, list, p, ps }).then((r) => ({
+        items: r.issues,
+        paging: r.paging,
+      })),
+    );
+    return { ...scanIssuesTable(items), truncated };
+  }
+  const { items, truncated } = await fetchAllPages((p, ps) =>
+    getScanComparisonChanges({ ...request, list, p, ps }).then((r) => ({
+      items: r.changes,
+      paging: r.paging,
+    })),
+  );
+  return { ...scanChangesTable(items), truncated };
 }
 
 /**
@@ -641,68 +1016,24 @@ function FindingsCard({
   tabs?: Array<{ label: string; value: ScanList }>;
 }>) {
   const isReport = useIsReport();
+  // The page is kept with the list and comparison it was picked for: another one starts on page 1 straight away, with no
+  // load of the old page first.
+  const listKey = [list, request.project, request.baseAnalysis, request.analysis].join('|');
   const [paging, setPaging] = React.useState({
+    key: listKey,
     page: 1,
     pageSize: isReport ? REPORT_ROWS : (PAGE_SIZES[0] as number),
   });
-  const [data, setData] = React.useState<Page>();
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState(false);
-
-  // Back to the first page when the list or the comparison changes.
-  React.useEffect(() => {
-    setPaging((current) => ({ ...current, page: 1 }));
-  }, [list, request.baseAnalysis, request.analysis, request.project]);
-
-  React.useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(false);
-    (loadPage(request, list, paging.page, paging.pageSize) as Promise<Page>).then(
-      (result) => {
-        if (active) {
-          setData(result);
-          setLoading(false);
-        }
-      },
-      () => {
-        if (active) {
-          setError(true);
-          setLoading(false);
-        }
-      },
-    );
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the request is rebuilt on every render
-  }, [list, paging, request.organization, request.project, request.baseAnalysis, request.analysis]);
-
-  const exportAll = async (): Promise<CsvTable> => {
-    if (isIssueList(list)) {
-      const { items } = await fetchAllPages((p, ps) =>
-        getScanComparisonIssues({ ...request, list, p, ps }).then((r) => ({
-          items: r.issues,
-          paging: r.paging,
-        })),
-      );
-      return scanIssuesTable(items);
-    }
-    const { items } = await fetchAllPages((p, ps) =>
-      getScanComparisonChanges({ ...request, list, p, ps }).then((r) => ({
-        items: r.changes,
-        paging: r.paging,
-      })),
-    );
-    return scanChangesTable(items);
-  };
+  const page = paging.key === listKey ? paging.page : 1;
+  const { pageSize } = paging;
+  const { data, error, loading } = useFindingsPage(request, list, page, pageSize);
 
   return (
     <ChartCard
       action={
         <ExportCsvButton
           fileName={exportFileName(`scan-comparison-${request.project}-${list}`, organization)}
-          getTable={exportAll}
+          getTable={() => exportFindings(request, list)}
         />
       }
       className={className}
@@ -726,33 +1057,71 @@ function FindingsCard({
             {translate('analytics.governance.scan.error')}
           </FlagMessage>
         )}
-        {data === undefined && <Spinner loading={loading} />}
-        {data !== undefined && count === 0 && data.paging.total === 0 && (
-          <Text isSubdued>{translate('analytics.governance.scan.none')}</Text>
-        )}
-        {data?.issues && data.issues.length > 0 && <IssueTable issues={data.issues} />}
-        {data?.changes && data.changes.length > 0 && (
-          <ChangeTable changes={data.changes} projectKey={request.project} />
-        )}
-        {data !== undefined && data.paging.total > 0 && !isReport && (
-          <Pagination
-            onChange={(page, pageSize) => setPaging({ page, pageSize })}
-            page={paging.page}
-            pageSize={paging.pageSize}
-            total={data.paging.total}
+        {data === undefined ? (
+          <Spinner loading={loading} />
+        ) : (
+          <FindingsPage
+            count={count}
+            data={data}
+            isReport={isReport}
+            onPageChange={(p, ps) => setPaging({ key: listKey, page: p, pageSize: ps })}
+            page={page}
+            pageSize={pageSize}
+            projectKey={request.project}
           />
-        )}
-        {data !== undefined && isReport && data.paging.total > REPORT_ROWS && (
-          <Text as="p" className="sw-mt-2" isSubdued size={TextSize.Small}>
-            {translateWithParameters(
-              'analytics.governance.scan.report_rows',
-              REPORT_ROWS,
-              formatMeasure(data.paging.total, MetricType.Integer),
-            )}
-          </Text>
         )}
       </div>
     </ChartCard>
+  );
+}
+
+/** The loaded page of a list: its rows, with the pagination, or in the PDF a note of how many rows it leaves out. */
+function FindingsPage({
+  count,
+  data,
+  isReport,
+  onPageChange,
+  page,
+  pageSize,
+  projectKey,
+}: Readonly<{
+  count: number;
+  data: Page;
+  isReport: boolean;
+  onPageChange: (page: number, pageSize: number) => void;
+  page: number;
+  pageSize: number;
+  projectKey: string;
+}>) {
+  const { total } = data.paging;
+  return (
+    <>
+      {count === 0 && total === 0 && (
+        <Text isSubdued>{translate('analytics.governance.scan.none')}</Text>
+      )}
+      {data.issues && data.issues.length > 0 && <IssueTable issues={data.issues} />}
+      {data.changes && data.changes.length > 0 && (
+        <ChangeTable changes={data.changes} projectKey={projectKey} />
+      )}
+      {total > 0 && !isReport && (
+        <Pagination
+          onChange={onPageChange}
+          page={page}
+          pageSize={pageSize}
+          serverPaged
+          total={total}
+        />
+      )}
+      {isReport && total > REPORT_ROWS && (
+        <Text as="p" className="sw-mt-2" isSubdued size={TextSize.Small}>
+          {translateWithParameters(
+            'analytics.governance.scan.report_rows',
+            REPORT_ROWS,
+            formatMeasure(total, MetricType.Integer),
+          )}
+        </Text>
+      )}
+    </>
   );
 }
 

@@ -129,7 +129,10 @@
   "severityChanges": {
     "total": 1,
     "raised": 1,
-    "lowered": 0
+    "lowered": 0,
+    "bySeverity": {
+      "CRITICAL": 1
+    }
   },
   "exceptionChanges": {
     "accepted": 6,

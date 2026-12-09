@@ -167,11 +167,7 @@ public class IssueChangeDao implements Dao {
     return mapper(dbSession).selectAuditChangesForOrganization(query, pagination);
   }
 
-  public int countAuditChangesForOrganization(DbSession dbSession, IssueAuditQuery query) {
-    return mapper(dbSession).countAuditChangesForOrganization(query);
-  }
-
-  /** Streams every change the query selects, in no particular order. */
+  /** Streams the type, data and author of every change of the query, in no order: the other fields are left null. */
   public void scrollAuditChangesForOrganization(DbSession dbSession, IssueAuditQuery query, ResultHandler<IssueAuditChangeDto> handler) {
     mapper(dbSession).scrollAuditChangesForOrganization(query, handler);
   }

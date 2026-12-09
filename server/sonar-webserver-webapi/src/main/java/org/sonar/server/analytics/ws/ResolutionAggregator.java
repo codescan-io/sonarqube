@@ -20,9 +20,7 @@
 package org.sonar.server.analytics.ws;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nullable;
 import org.sonar.core.issue.FieldDiffs;
@@ -52,8 +50,14 @@ class ResolutionAggregator {
   private final List<Counts> buckets = new ArrayList<>();
   private final Counts totals = new Counts();
   private int fixedByAnalysis;
-  private final Map<String, IssueTrack> issues = new HashMap<>();
-  private boolean counted;
+  /*
+   * The changes come grouped by issue (the query orders them by issue key), so only the issue being read is held: it is
+   * counted as soon as the next issue starts. Memory stays the same whatever the number of issues.
+   */
+  @Nullable
+  private String currentKey;
+  @Nullable
+  private IssueTrack current;
 
   ResolutionAggregator(AnalyticsPeriod period) {
     this.period = period;
@@ -74,7 +78,12 @@ class ResolutionAggregator {
     if (diff == null || changedAt < period.startMs() || changedAt >= period.endMs()) {
       return;
     }
-    IssueTrack track = issues.computeIfAbsent(change.getIssueKey(), k -> new IssueTrack());
+    if (current == null || !change.getIssueKey().equals(currentKey)) {
+      fold(current);
+      currentKey = change.getIssueKey();
+      current = new IssueTrack();
+    }
+    IssueTrack track = current;
     if (changedAt < track.firstAt) {
       track.firstAt = changedAt;
       track.resolvedAtStart = !isEmpty(valueOf(diff.oldValue()));
@@ -84,30 +93,30 @@ class ResolutionAggregator {
       track.resolutionAtEnd = valueOf(diff.newValue());
       track.lastUserLogin = change.getUserLogin();
     }
-    counted = false;
   }
 
-  /** Turns the changes of every issue into its net outcome, once every change has been added. */
+  /** Counts the issue still being read, once every change has been added. */
   private void count() {
-    if (counted) {
+    fold(current);
+    current = null;
+    currentKey = null;
+  }
+
+  /** Adds the net outcome of an issue whose changes have all been read. */
+  private void fold(@Nullable IssueTrack track) {
+    if (track == null) {
       return;
     }
-    buckets.forEach(Counts::clearResolutions);
-    totals.clearResolutions();
-    fixedByAnalysis = 0;
-    for (IssueTrack track : issues.values()) {
-      Outcome outcome = netOutcome(track);
-      Counts bucket = bucketOf(track.lastAt);
-      if (outcome == null || bucket == null) {
-        continue;
-      }
-      bucket.add(outcome);
-      totals.add(outcome);
-      if (outcome == Outcome.FIXED && track.lastUserLogin == null) {
-        fixedByAnalysis++;
-      }
+    Outcome outcome = netOutcome(track);
+    Counts bucket = bucketOf(track.lastAt);
+    if (outcome == null || bucket == null) {
+      return;
     }
-    counted = true;
+    bucket.add(outcome);
+    totals.add(outcome);
+    if (outcome == Outcome.FIXED && track.lastUserLogin == null) {
+      fixedByAnalysis++;
+    }
   }
 
   @CheckForNull
@@ -127,20 +136,6 @@ class ResolutionAggregator {
   @CheckForNull
   private static String valueOf(@Nullable Object value) {
     return value == null ? null : value.toString();
-  }
-
-  /** What one change did to an issue's resolution, regardless of the issue's other changes. */
-  @CheckForNull
-  static Outcome outcomeOf(String changeData) {
-    FieldDiffs.Diff<?> diff = resolutionDiff(changeData);
-    if (diff == null) {
-      return null;
-    }
-    String newValue = valueOf(diff.newValue());
-    if (isEmpty(newValue)) {
-      return isEmpty(valueOf(diff.oldValue())) ? null : Outcome.REOPENED;
-    }
-    return resolutionOutcome(newValue);
   }
 
   @CheckForNull
@@ -195,14 +190,6 @@ class ResolutionAggregator {
     private int accepted;
     private int falsePositive;
     private int reopened;
-
-    private void clearResolutions() {
-      fixed = 0;
-      removed = 0;
-      accepted = 0;
-      falsePositive = 0;
-      reopened = 0;
-    }
 
     private void add(Outcome outcome) {
       switch (outcome) {

@@ -19,6 +19,7 @@
  */
 
 import * as React from 'react';
+import { getProjectIssues } from '../../api/analytics';
 import { TaskStatuses } from '../../types/tasks';
 import { useRetry } from './components/DashboardStates';
 import {
@@ -28,6 +29,8 @@ import {
   fetchIssueMatrices,
   fetchOrganizationProjects,
 } from './utils';
+
+const NO_PROJECTS: AnalyticsProject[] = [];
 
 export interface OverviewData {
   /** Estimated minutes to fix the open issues of each project. */
@@ -64,15 +67,40 @@ export function useOverviewData(organization: string): OverviewData {
   const [projectsFailed, setProjectsFailed] = React.useState(false);
   const [attempt, reload] = useRetry();
 
+  const loadedOrganization = React.useRef(organization);
+  // The organization the projects in state belong to
+  const [projectsOf, setProjectsOf] = React.useState(organization);
+  // The organization the state was last reset and asked for: until the effect below has run for a new organization,
+  // the state is still the previous one's.
+  const [requestedFor, setRequestedFor] = React.useState(organization);
+
   React.useEffect(() => {
     let active = true;
+    setRequestedFor(organization);
+    // Another organization: nothing of the previous one may show, or be asked for with the new one, while it loads.
+    if (loadedOrganization.current !== organization) {
+      loadedOrganization.current = organization;
+      setProjects([]);
+      setTotalProjects(0);
+      setMatrices({});
+      setEffortMinutes({});
+      setTaskStatuses({});
+      // the previous organization's issue and task loads were dropped; one with no projects starts none of its own
+      setLoadingIssues(false);
+      setLoadingTasks(false);
+    }
     setLoadingProjects(true);
     setError(false);
     setProjectsFailed(false);
+    // The issues do not depend on the project list: ask for them now, so they load while the project pages come in.
+    // The second effect gets the same answer from the cache. Task statuses are not cached, so they are asked for once,
+    // by the second effect.
+    getProjectIssues(organization).catch(() => undefined);
     fetchOrganizationProjects(organization).then(
       (result) => {
         if (active) {
           setProjects(result.projects);
+          setProjectsOf(organization);
           setTotalProjects(result.total);
           setLoadingProjects(false);
         }
@@ -93,7 +121,8 @@ export function useOverviewData(organization: string): OverviewData {
   // Issues and background tasks are loaded once for every project; all filtering after
   // that happens in the browser, so clicking around the charts is instant.
   React.useEffect(() => {
-    if (projects.length === 0) {
+    // Right after the organization changes, the projects are still those of the previous one: wait for the new ones.
+    if (projects.length === 0 || projectsOf !== organization) {
       return undefined;
     }
     let active = true;
@@ -132,7 +161,24 @@ export function useOverviewData(organization: string): OverviewData {
     return () => {
       active = false;
     };
-  }, [organization, projects]);
+  }, [organization, projects, projectsOf]);
+
+  if (requestedFor !== organization) {
+    // the render right after the organization changed: show it loading, never the previous organization's data
+    return {
+      effortMinutes: {},
+      error: false,
+      loadingIssues: false,
+      loadingProjects: true,
+      loadingTasks: false,
+      matrices: {},
+      projects: NO_PROJECTS,
+      projectsFailed: false,
+      reload,
+      taskStatuses: {},
+      totalProjects: 0,
+    };
+  }
 
   return {
     effortMinutes,

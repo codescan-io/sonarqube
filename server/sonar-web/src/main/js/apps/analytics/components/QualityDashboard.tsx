@@ -47,6 +47,7 @@ import { CsvTable, exportFileName } from '../csv';
 import { countOf } from '../governance';
 import { fetchCurrentIssues, periodStart, withCurrent } from '../period';
 import { AgeBucket, IMPACT_SEVERITIES, SLA_SEVERITIES, getAgeBuckets } from '../quality';
+import { AnalyticsSection, sectionId } from '../report';
 import { periodRequest } from '../useLoaded';
 import BarList from './charts/BarList';
 import ChartCard from './charts/ChartCard';
@@ -55,6 +56,7 @@ import { toDelta } from './charts/Delta';
 import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
 import FindingsBreakdown from './FindingsBreakdown';
+import SecurityPostureTrend from './SecurityPostureTrend';
 import SecurityRemediationPanel from './SecurityRemediationPanel';
 import StatTile from './StatTile';
 
@@ -65,6 +67,9 @@ interface Props {
 
 const OPEN = 'OPEN,CONFIRMED';
 const TOP_RULES = 10;
+/** Message keys shared by the tables and their CSV export; an age label takes the bucket's key. */
+const SEVERITY_LABEL = 'analytics.quality.severity';
+const AGE_LABEL = 'analytics.quality.age';
 
 interface RiskData {
   ageMatrix: Array<{ bucket: AgeBucket; counts: Record<string, number> }>;
@@ -189,12 +194,18 @@ export default function QualityDashboard({ organization, period }: Readonly<Prop
       ) : (
         <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
           <RiskTiles data={data} organization={organization} />
-          <FindingsBreakdown
-            matrix={data.matrix}
-            organization={organization}
-            trend={data.trend}
-            weekly={period > 31}
-          />
+          <div id={sectionId(AnalyticsSection.Findings)}>
+            <FindingsBreakdown
+              matrix={data.matrix}
+              organization={organization}
+              trend={data.trend}
+              weekly={period > 31}
+            />
+          </div>
+          <div id={sectionId(AnalyticsSection.Posture)}>
+            <SecurityPostureTrend className="sw-mb-6" trend={data.trend} weekly={period > 31} />
+          </div>
+          <div id={sectionId(AnalyticsSection.Remediation)} />
           <SecurityRemediationPanel
             data={data.security}
             organization={organization}
@@ -233,6 +244,7 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
         color={MAGNITUDE_COLOR}
         delta={change(last?.openIssues, first?.openIssues)}
         icon={<IconBug />}
+        info={translate('analytics.quality.open_issues.info')}
         label={translate('analytics.quality.open_issues')}
         onClick={() => navigate(getOrgIssuesUrl({ issueStatuses: OPEN }, organization))}
         trend={data.trend.map(({ openIssues }) => openIssues)}
@@ -243,6 +255,7 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
         color={STATUS_COLORS.danger}
         delta={change(last?.vulnerabilities, first?.vulnerabilities)}
         icon={<IconVulnerability />}
+        info={translate('analytics.quality.vulnerabilities.info')}
         label={translate('analytics.quality.vulnerabilities')}
         onClick={() =>
           navigate(getOrgIssuesUrl({ issueStatuses: OPEN, types: 'VULNERABILITY' }, organization))
@@ -255,6 +268,7 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
         color={highSeverity > 0 ? STATUS_COLORS.danger : STATUS_COLORS.success}
         footnote={translate('analytics.risk.high_severity.footnote')}
         icon={<IconError />}
+        info={translate('analytics.risk.high_severity.info')}
         label={translate('analytics.risk.high_severity')}
         onClick={() =>
           navigate(
@@ -268,6 +282,7 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
         color={HOTSPOT_COLOR}
         footnote={translate('analytics.risk.hotspots.footnote')}
         icon={<IconSecurityFinding />}
+        info={translate('analytics.risk.hotspots.info')}
         label={translate('analytics.risk.hotspots')}
         trend={data.trend.map(({ byType }) => byType?.SECURITY_HOTSPOT)}
       >
@@ -280,8 +295,8 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
 function ageTable(matrix: RiskData['ageMatrix']): CsvTable {
   return {
     header: [
-      translate('analytics.quality.severity'),
-      ...matrix.map(({ bucket }) => translate('analytics.quality.age', bucket.key)),
+      translate(SEVERITY_LABEL),
+      ...matrix.map(({ bucket }) => translate(AGE_LABEL, bucket.key)),
     ],
     rows: IMPACT_SEVERITIES.map((severity) => [
       translate('severity_impact', severity),
@@ -390,11 +405,9 @@ function SecurityAgeTable({
       columnWidths={AGE_COLUMNS}
       header={
         <TableRow>
-          <ContentCell>{translate('analytics.quality.severity')}</ContentCell>
+          <ContentCell>{translate(SEVERITY_LABEL)}</ContentCell>
           {matrix.map(({ bucket }) => (
-            <NumericalCell key={bucket.key}>
-              {translate('analytics.quality.age', bucket.key)}
-            </NumericalCell>
+            <NumericalCell key={bucket.key}>{translate(AGE_LABEL, bucket.key)}</NumericalCell>
           ))}
         </TableRow>
       }
@@ -412,7 +425,7 @@ function SecurityAgeTable({
               >
                 {count > 0 ? (
                   <LinkStandalone
-                    aria-label={`${translate('severity_impact', severity)}, ${translate('analytics.quality.age', bucket.key)}: ${count}`}
+                    aria-label={`${translate('severity_impact', severity)}, ${translate(AGE_LABEL, bucket.key)}: ${count}`}
                     to={getOrgIssuesUrl(
                       {
                         issueStatuses: OPEN,
@@ -483,7 +496,7 @@ function RootCauses({ organization }: Readonly<{ organization: string }>) {
               <span className="sw-flex sw-flex-col">
                 <Text className="sw-typo-semibold">{cause.title}</Text>
                 <Text isSubdued>
-                  {translate('analytics.quality.severity')}: {cause.severity}
+                  {translate(SEVERITY_LABEL)}: {cause.severity}
                 </Text>
               </span>
             </ContentCell>

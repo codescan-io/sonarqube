@@ -35,6 +35,7 @@ import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { formatChange } from '../activity';
 import { CsvTable, exportFileName } from '../csv';
 import { fromFirstActivity, fromFirstAnalysis, periodStart, withCurrent } from '../period';
+import { AnalyticsSection, sectionId } from '../report';
 import { periodRequest, useLoaded } from '../useLoaded';
 import AuditTrailPanel from './AuditTrailPanel';
 import BarList from './charts/BarList';
@@ -93,7 +94,7 @@ export function ComplianceReport({ onScanChange, organization, period, scan }: R
 
   return (
     <>
-      <h3 className="sw-heading-md sw-mb-4">
+      <h3 className="sw-heading-md sw-mb-4" id={sectionId(AnalyticsSection.Compliance)}>
         {translate('analytics.governance.compliance.trends')}
       </h3>
       {error && (
@@ -112,7 +113,9 @@ export function ComplianceReport({ onScanChange, organization, period, scan }: R
         </div>
       )}
 
-      <h3 className="sw-heading-md sw-mt-8 sw-mb-2">{translate('analytics.governance.scan')}</h3>
+      <h3 className="sw-heading-md sw-mt-8 sw-mb-2" id={sectionId(AnalyticsSection.ScanComparison)}>
+        {translate('analytics.governance.scan')}
+      </h3>
       <Text as="p" className="sw-mb-4" isSubdued>
         {translate('analytics.governance.scan.description')}
       </Text>
@@ -122,7 +125,7 @@ export function ComplianceReport({ onScanChange, organization, period, scan }: R
         selection={scan}
       />
 
-      <h3 className="sw-heading-md sw-mt-8 sw-mb-4">
+      <h3 className="sw-heading-md sw-mt-8 sw-mb-4" id={sectionId(AnalyticsSection.Exceptions)}>
         {translate('analytics.governance.exceptions.heading')}
       </h3>
       <ExceptionGovernancePanel organization={organization} />
@@ -137,11 +140,11 @@ export function AdministrationReport({
 }: Readonly<{ organization: string; period: number }>) {
   return (
     <>
-      <h3 className="sw-heading-md sw-mt-8 sw-mb-4">
+      <h3 className="sw-heading-md sw-mt-8 sw-mb-4" id={sectionId(AnalyticsSection.Audit)}>
         {translate('analytics.governance.audit.heading')}
       </h3>
       <AuditTrailPanel organization={organization} period={period} />
-      <h3 className="sw-heading-md sw-mt-8 sw-mb-4">
+      <h3 className="sw-heading-md sw-mt-8 sw-mb-4" id={sectionId(AnalyticsSection.CustomRules)}>
         {translate('analytics.governance.rules.heading')}
       </h3>
       <CustomRulesPanel organization={organization} period={period} />
@@ -175,6 +178,7 @@ function PolicyTiles({
               )
         }
         icon={<IconCheckCircle />}
+        info={translate('analytics.governance.compliance.status.info')}
         label={translate('analytics.governance.compliance.status')}
         trend={fromFirstAnalysis(trend).map(passRate)}
       >
@@ -184,6 +188,7 @@ function PolicyTiles({
         color={STATUS_COLORS.success}
         footnote={translate('analytics.governance.compliance.fixed.footnote')}
         icon={<IconCheckCircle />}
+        info={translate('analytics.governance.compliance.fixed.info')}
         label={translate('analytics.governance.compliance.fixed')}
       >
         {integer(fixed(totals))}
@@ -195,6 +200,7 @@ function PolicyTiles({
           integer(Math.abs(totals.netChange)),
         )}
         icon={<IconBug />}
+        info={translate('analytics.governance.compliance.introduced.info')}
         label={translate('analytics.governance.compliance.introduced')}
       >
         {integer(totals.introduced)}
@@ -207,6 +213,7 @@ function PolicyTiles({
           integer(totals.falsePositive),
         )}
         icon={<IconWarning />}
+        info={translate('analytics.governance.compliance.dismissed.info')}
         label={translate('analytics.governance.compliance.dismissed')}
       >
         {integer(dismissed(totals))}
@@ -307,6 +314,8 @@ function TrendCharts({
         {hasHistory ? (
           <LineTimeline
             formatValue={(value) => `${Math.round(value)}%`}
+            // a share: the axis always goes to 100%, so 45% does not look like nearly every project
+            max={100}
             points={trend.map((point) => ({
               key: point.date,
               label: label(point.date),

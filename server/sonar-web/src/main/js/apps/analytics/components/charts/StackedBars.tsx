@@ -80,7 +80,7 @@ export default function StackedBars({ onSelect, rows, selectedKey, series }: Rea
                 >
                   {row.label}
                 </Text>
-                <span className="sw-col-span-8 sw-flex sw-h-4">
+                <span className="sw-col-span-8 sw-flex sw-h-3">
                   <Bar style={{ width: `${(total / max) * 100}%` }}>
                     {series
                       .filter(({ key }) => (row.values[key] ?? 0) > 0)
@@ -113,7 +113,7 @@ const Bar = styled.span`
   display: flex;
   gap: 2px;
   height: 100%;
-  border-radius: 4px;
+  border-radius: 999px;
   overflow: hidden;
   transition: width 0.4s ease;
 `;

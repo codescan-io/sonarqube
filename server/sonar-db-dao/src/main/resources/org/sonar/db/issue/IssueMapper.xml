@@ -1248,44 +1248,6 @@
     WHERE kee = #{issueKey, jdbcType=VARCHAR}
   </update>
 
-  <sql id="expiringExceptionsWhere">
-    where
-      i.resolution in ('WONTFIX', 'FALSE-POSITIVE')
-      and i.issue_resolution_expires_at is not null
-      and i.issue_resolution_expires_at &lt; #{expiresBefore,jdbcType=BIGINT}
-      and p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
-  </sql>
-
-  <select id="selectExpiringExceptionsForOrganization" parameterType="map" resultType="org.sonar.db.issue.ExpiringExceptionDto">
-    select
-      i.kee as issueKey,
-      i.resolution as resolution,
-      i.issue_resolution_expires_at as expiresAt,
-      r.plugin_name as ruleRepository,
-      r.plugin_rule_key as ruleKey,
-      r.name as ruleName,
-      p.kee as projectKey,
-      p.name as projectName,
-      c.path as filePath,
-      i.assignee as assigneeUuid
-    from issues i
-    inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
-    inner join projects p on p.uuid = pb.project_uuid
-    inner join rules r on r.uuid = i.rule_uuid
-    left outer join components c on c.uuid = i.component_uuid
-    <include refid="expiringExceptionsWhere"/>
-    order by i.issue_resolution_expires_at, i.kee
-    <include refid="org.sonar.db.common.Common.pagination"/>
-  </select>
-
-  <select id="countExpiringExceptionsForOrganization" parameterType="map" resultType="int">
-    select count(1)
-    from issues i
-    inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
-    inner join projects p on p.uuid = pb.project_uuid
-    <include refid="expiringExceptionsWhere"/>
-  </select>
-
   <select id="scrollCreationDatesForOrganization" parameterType="map" resultType="long" fetchSize="${_scrollFetchSize}"
           resultSetType="FORWARD_ONLY">
     select i.issue_creation_date
@@ -1492,17 +1454,26 @@
 
   <select id="scrollCustomRuleIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.AnalyticsIssueDto"
           fetchSize="${_scrollFetchSize}" resultSetType="FORWARD_ONLY">
-    select
+    <!-- created in the period, then closed in it but created before or after. The closed half is served by the
+         issues_project_close_date index; the created half filters the custom rule issues of each main branch, as no index
+         covers issue_creation_date. Splitting them still keeps one "created or closed" condition from defeating both. -->
+    select <include refid="customRuleIssueColumns"/>
+    <include refid="customRuleIssuesOfOrganization"/>
+      and i.issue_creation_date &gt;= #{fromDate,jdbcType=BIGINT} and i.issue_creation_date &lt; #{toDate,jdbcType=BIGINT}
+    union all
+    select <include refid="customRuleIssueColumns"/>
+    <include refid="customRuleIssuesOfOrganization"/>
+      and i.issue_close_date &gt;= #{fromDate,jdbcType=BIGINT} and i.issue_close_date &lt; #{toDate,jdbcType=BIGINT}
+      and (i.issue_creation_date is null or i.issue_creation_date &lt; #{fromDate,jdbcType=BIGINT}
+        or i.issue_creation_date &gt;= #{toDate,jdbcType=BIGINT})
+  </select>
+
+  <sql id="customRuleIssueColumns">
       i.kee as issueKey,
       i.rule_uuid as ruleUuid,
       i.resolution as resolution,
       i.issue_creation_date as creationDate,
       i.issue_close_date as closeDate
-    <include refid="customRuleIssuesOfOrganization"/>
-      and (
-        (i.issue_creation_date &gt;= #{fromDate,jdbcType=BIGINT} and i.issue_creation_date &lt; #{toDate,jdbcType=BIGINT})
-        or (i.issue_close_date &gt;= #{fromDate,jdbcType=BIGINT} and i.issue_close_date &lt; #{toDate,jdbcType=BIGINT})
-      )
-  </select>
+  </sql>
 
 </mapper>

@@ -112,6 +112,29 @@ class QualityTrendActionIT {
   }
 
   @Test
+  void before_the_period_each_metric_takes_its_latest_value_even_from_an_older_analysis() {
+    ProjectData project = testing.insertProject(organization);
+    analysis(project.getMainBranchDto(), "2026-10-01", "ERROR", 30);
+    // the last analysis before the period saved no quality gate status: the one of the analysis before still holds
+    long date = day("2026-10-05") + 3_600_000L;
+    SnapshotDto withoutGate = db.components().insertSnapshot(project.getMainBranchDto(),
+      s -> s.setCreatedAt(date).setAnalysisDate(date).setStatus("P"));
+    db.measures().insertProjectMeasure(project.getMainBranchDto(), withoutGate, violations, m -> m.setValue(20d));
+
+    String json = call().execute().getInput();
+
+    assertJson(json).withStrictArrayOrder().isSimilarTo("""
+      {
+        "timeline": [
+          {"date": "2026-10-12", "projects": 1, "passed": 0, "failed": 1, "openIssues": 20},
+          {"date": "2026-10-13", "projects": 1, "passed": 0, "failed": 1, "openIssues": 20},
+          {"date": "2026-10-14", "projects": 1, "passed": 0, "failed": 1, "openIssues": 20}
+        ]
+      }
+      """);
+  }
+
+  @Test
   void fail_when_not_organization_administrator() {
     doThrow(new ForbiddenException("Insufficient privileges")).when(userSession).checkPermission(eq(ADMINISTER), any(OrganizationDto.class));
     TestRequest request = call();

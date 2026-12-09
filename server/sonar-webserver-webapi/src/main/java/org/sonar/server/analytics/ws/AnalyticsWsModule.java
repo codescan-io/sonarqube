@@ -38,11 +38,12 @@ public class AnalyticsWsModule extends Module {
       ProjectQualityGatesAction.class,
       SecurityRemediationAction.class,
       QualityTrendAction.class,
-      ExceptionsAction.class,
       IssueResolutionsAction.class,
       ExceptionGovernanceAction.class,
       IssueAuditAction.class,
       ScanComparisonAction.class,
-      CustomRulesAction.class);
+      CustomRulesAction.class,
+      HealthWeightsAction.class,
+      SetHealthWeightsAction.class);
   }
 }

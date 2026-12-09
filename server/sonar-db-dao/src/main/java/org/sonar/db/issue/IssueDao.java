@@ -341,19 +341,6 @@ public class IssueDao implements Dao {
     mapper(session).deleteAsNewCodeOnReferenceBranch(issueKey);
   }
 
-  /**
-   * Accepted and false-positive issues of the organization's main branches whose exception expires before the given date,
-   * soonest first. Already expired ones are included until the platform reopens them.
-   */
-  public List<ExpiringExceptionDto> selectExpiringExceptionsForOrganization(DbSession session, String organizationUuid, long expiresBefore,
-    Pagination pagination) {
-    return mapper(session).selectExpiringExceptionsForOrganization(organizationUuid, expiresBefore, pagination);
-  }
-
-  public int countExpiringExceptionsForOrganization(DbSession session, String organizationUuid, long expiresBefore) {
-    return mapper(session).countExpiringExceptionsForOrganization(organizationUuid, expiresBefore);
-  }
-
   /** Streams the creation date of every issue (not hotspot) of the organization's main branches created in the period. */
   public void scrollCreationDatesForOrganization(DbSession session, String organizationUuid, long fromDate, long toDate,
     ResultHandler<Long> handler) {

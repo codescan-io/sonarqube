@@ -60,11 +60,19 @@ export default function AnalyticsDashboard({ organization }: Readonly<Props>) {
   );
   const resetFilters = React.useCallback(() => setFilters(DEFAULT_FILTERS), []);
 
-  const projectsIgnoring = React.useCallback(
-    (dimension?: ProjectDimension) =>
-      filterProjects(projects, filters, { now, taskStatuses }, dimension),
-    [projects, filters, now, taskStatuses],
-  );
+  // Each chart asks for the projects matching every filter but its own, some of them once per bar: each list is
+  // computed once per filter change, which matters with tens of thousands of projects.
+  const projectsIgnoring = React.useMemo(() => {
+    const lists = new Map<ProjectDimension | undefined, AnalyticsProject[]>();
+    return (dimension?: ProjectDimension) => {
+      let list = lists.get(dimension);
+      if (list === undefined) {
+        list = filterProjects(projects, filters, { now, taskStatuses }, dimension);
+        lists.set(dimension, list);
+      }
+      return list;
+    };
+  }, [projects, filters, now, taskStatuses]);
   const selectedProjects = React.useMemo(() => projectsIgnoring(), [projectsIgnoring]);
 
   if (loadingProjects) {

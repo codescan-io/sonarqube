@@ -73,71 +73,116 @@ export function computeTeams({
   projects,
   taskStatuses,
 }: TeamInput): Team[] {
-  const teams = new Map<string, Omit<Team, 'health' | 'passRate'>>();
+  const teams = new Map<string, TeamTotals>();
   for (const project of projects) {
-    const matrix = matrices[project.key];
-    const vulnerabilities = matrix ? sum(matrix.VULNERABILITY) : 0;
-    const severeVulnerabilities = matrix
-      ? matrix.VULNERABILITY.BLOCKER + matrix.VULNERABILITY.CRITICAL
-      : 0;
-    const stale =
-      project.analysisDate === undefined ||
-      differenceInCalendarDays(now, parseDate(project.analysisDate)) > STALE_DAYS;
+    const counts = countProject(project, { effortMinutes, matrices, now, taskStatuses });
     for (const tag of project.tags.length > 0 ? project.tags : [UNTAGGED]) {
-      const team = teams.get(tag) ?? {
-        atRisk: 0,
-        failed: 0,
-        failedAnalyses: 0,
-        openIssues: 0,
-        passed: 0,
-        projects: 0,
-        remediationMinutes: 0,
-        stale: 0,
-        tag,
-        vulnerabilities: 0,
-      };
-      team.projects++;
-      team.passed += project.status === AnalysisStatus.Passed ? 1 : 0;
-      team.failed += project.status === AnalysisStatus.Failed ? 1 : 0;
-      team.openIssues += matrix ? sum(matrix.BUG) + sum(matrix.CODE_SMELL) + vulnerabilities : 0;
-      team.vulnerabilities += vulnerabilities;
-      team.atRisk += severeVulnerabilities > 0 ? 1 : 0;
-      team.remediationMinutes += effortMinutes[project.key] ?? 0;
-      team.failedAnalyses += taskStatuses[project.key] === TaskStatuses.Failed ? 1 : 0;
-      team.stale += stale ? 1 : 0;
+      const team = teams.get(tag) ?? emptyTeam(tag);
+      addProject(team, counts);
       teams.set(tag, team);
     }
   }
 
-  return [...teams.values()]
-    .map((team) => {
-      const passRate = share(team.passed, team.passed + team.failed);
-      const health = computeHealth([
-        { key: 'qualityGates', value: passRate, weight: TEAM_HEALTH_WEIGHTS.qualityGates },
-        {
-          key: 'security',
-          value: 100 - (share(team.atRisk, team.projects) ?? 0),
-          weight: TEAM_HEALTH_WEIGHTS.security,
-        },
-        {
-          key: 'freshness',
-          value: 100 - (share(team.stale, team.projects) ?? 0),
-          weight: TEAM_HEALTH_WEIGHTS.freshness,
-        },
-        {
-          key: 'reliability',
-          value: 100 - (share(team.failedAnalyses, team.projects) ?? 0),
-          weight: TEAM_HEALTH_WEIGHTS.reliability,
-        },
-      ]);
-      return { ...team, health, passRate };
-    })
-    .sort(
-      (a, b) =>
-        (b.health.score ?? -1) - (a.health.score ?? -1) ||
-        b.projects - a.projects ||
-        a.tag.localeCompare(b.tag),
-    );
+  return [...teams.values()].map(withHealth).sort(compareTeams);
+}
+
+/** A team's counts, before its health and pass rate are worked out. */
+type TeamTotals = Omit<Team, 'health' | 'passRate'>;
+
+/** What one project adds to each of its teams. */
+type ProjectCounts = Omit<TeamTotals, 'tag'>;
+
+/** A team with no project yet. */
+function emptyTeam(tag: string): TeamTotals {
+  return {
+    atRisk: 0,
+    failed: 0,
+    failedAnalyses: 0,
+    openIssues: 0,
+    passed: 0,
+    projects: 0,
+    remediationMinutes: 0,
+    stale: 0,
+    tag,
+    vulnerabilities: 0,
+  };
+}
+
+/** How much one project counts for, in every column of a team. */
+function countProject(
+  project: AnalyticsProject,
+  {
+    effortMinutes,
+    matrices,
+    now,
+    taskStatuses,
+  }: Pick<TeamInput, 'effortMinutes' | 'matrices' | 'now' | 'taskStatuses'>,
+): ProjectCounts {
+  const matrix = matrices[project.key];
+  const vulnerabilities = matrix ? sum(matrix.VULNERABILITY) : 0;
+  const severeVulnerabilities = matrix
+    ? matrix.VULNERABILITY.BLOCKER + matrix.VULNERABILITY.CRITICAL
+    : 0;
+  const stale =
+    project.analysisDate === undefined ||
+    differenceInCalendarDays(now, parseDate(project.analysisDate)) > STALE_DAYS;
+  return {
+    projects: 1,
+    passed: project.status === AnalysisStatus.Passed ? 1 : 0,
+    failed: project.status === AnalysisStatus.Failed ? 1 : 0,
+    openIssues: matrix ? sum(matrix.BUG) + sum(matrix.CODE_SMELL) + vulnerabilities : 0,
+    vulnerabilities,
+    atRisk: severeVulnerabilities > 0 ? 1 : 0,
+    remediationMinutes: effortMinutes[project.key] ?? 0,
+    failedAnalyses: taskStatuses[project.key] === TaskStatuses.Failed ? 1 : 0,
+    stale: stale ? 1 : 0,
+  };
+}
+
+/** Adds a project's counts to a team. */
+function addProject(team: TeamTotals, counts: ProjectCounts) {
+  team.projects += counts.projects;
+  team.passed += counts.passed;
+  team.failed += counts.failed;
+  team.openIssues += counts.openIssues;
+  team.vulnerabilities += counts.vulnerabilities;
+  team.atRisk += counts.atRisk;
+  team.remediationMinutes += counts.remediationMinutes;
+  team.failedAnalyses += counts.failedAnalyses;
+  team.stale += counts.stale;
+}
+
+/** A team's pass rate and health, from its counts. */
+function withHealth(team: TeamTotals): Team {
+  const passRate = share(team.passed, team.passed + team.failed);
+  const health = computeHealth([
+    { key: 'qualityGates', value: passRate, weight: TEAM_HEALTH_WEIGHTS.qualityGates },
+    {
+      key: 'security',
+      value: 100 - (share(team.atRisk, team.projects) ?? 0),
+      weight: TEAM_HEALTH_WEIGHTS.security,
+    },
+    {
+      key: 'freshness',
+      value: 100 - (share(team.stale, team.projects) ?? 0),
+      weight: TEAM_HEALTH_WEIGHTS.freshness,
+    },
+    {
+      key: 'reliability',
+      value: 100 - (share(team.failedAnalyses, team.projects) ?? 0),
+      weight: TEAM_HEALTH_WEIGHTS.reliability,
+    },
+  ]);
+  return { ...team, health, passRate };
+}
+
+/** Healthiest first, then the largest, then by name. */
+function compareTeams(a: Team, b: Team) {
+  return (
+    (b.health.score ?? -1) - (a.health.score ?? -1) ||
+    b.projects - a.projects ||
+    a.tag.localeCompare(b.tag)
+  );
 }
 
 /** Whether any project carries a tag: without tags, there is nothing to compare. */

@@ -19,7 +19,52 @@
  */
 
 import { getJSON } from '~sonar-aligned/helpers/request';
+import { postJSON } from '../helpers/request';
 import { TaskStatuses } from '../types/tasks';
+
+/*
+ * The organization-wide reads are heavy on a large organization (they walk every issue or every analysis), and several
+ * tabs and the PDF report ask for the same ones. A request still on its way is shared; a successful answer is reused
+ * for a minute after it arrived; a failed one is dropped at once, so Retry asks the server again.
+ */
+const CACHE_TTL_MS = 60 * 1000;
+/** A request still unanswered after this is no longer shared: the next caller asks the server again. */
+const PENDING_LIMIT_MS = 5 * 60 * 1000;
+const responseCache = new Map<string, { expires: number; promise: Promise<unknown> }>();
+
+function cachedGet<T>(url: string, data: Record<string, unknown>): Promise<T> {
+  const now = Date.now();
+  const key = `${url}?${JSON.stringify(
+    Object.keys(data)
+      .filter((name) => data[name] !== undefined)
+      .sort()
+      .map((name) => [name, data[name]]),
+  )}`;
+  const hit = responseCache.get(key);
+  if (hit?.expires !== undefined && hit.expires > now) {
+    return hit.promise as Promise<T>;
+  }
+  responseCache.forEach((entry, entryKey) => {
+    if (entry.expires <= now) {
+      responseCache.delete(entryKey);
+    }
+  });
+  const promise = getJSON(url, data) as Promise<T>;
+  // shared while it runs, so a slow request is not sent a second time; one that never answers is dropped in the end
+  const entry = { expires: now + PENDING_LIMIT_MS, promise };
+  responseCache.set(key, entry);
+  promise.then(
+    () => {
+      entry.expires = Date.now() + CACHE_TTL_MS;
+    },
+    () => {
+      if (responseCache.get(key) === entry) {
+        responseCache.delete(key);
+      }
+    },
+  );
+  return promise;
+}
 
 export type AnalyticsInterval = 'day' | 'week';
 export type AnalysisTarget = 'MAIN' | 'BRANCH' | 'PULL_REQUEST' | 'UNKNOWN';
@@ -72,7 +117,7 @@ export function getOrganizationActivity(data: {
   timeZone?: string;
   to?: string;
 }): Promise<OrganizationActivity> {
-  return getJSON('/api/analytics/activity', data);
+  return cachedGet('/api/analytics/activity', data);
 }
 
 export function getOrganizationQueue(organization: string): Promise<OrganizationQueue> {
@@ -145,7 +190,10 @@ export function getOrganizationProjectActivity(
   return getJSON('/api/analytics/projects', data);
 }
 
-/** Background task status of every project of the organization that had a task, in one call. */
+/**
+ * Background task status of every project of the organization that had a task, in one call. Not cached: a task in
+ * progress or pending changes within the minute an answer would be kept.
+ */
 export function getProjectTaskStatuses(
   organization: string,
 ): Promise<{ projects: Array<{ key: string; status: TaskStatuses }> }> {
@@ -166,7 +214,7 @@ export function getProjectIssues(
     key: string;
   }>;
 }> {
-  return getJSON('/api/analytics/project_issues', {
+  return cachedGet('/api/analytics/project_issues', {
     organization,
     ...(includeHotspots ? { includeHotspots: true } : {}),
   });
@@ -176,7 +224,7 @@ export function getProjectIssues(
 export function getProjectQualityGates(
   organization: string,
 ): Promise<{ projects: Array<{ key: string; status: 'OK' | 'ERROR' }> }> {
-  return getJSON('/api/analytics/project_quality_gates', { organization });
+  return cachedGet('/api/analytics/project_quality_gates', { organization });
 }
 
 export interface RemediationFixes {
@@ -212,7 +260,7 @@ export function getSecurityRemediation(data: {
   timeZone?: string;
   to?: string;
 }): Promise<SecurityRemediation> {
-  return getJSON('/api/analytics/security_remediation', data);
+  return cachedGet('/api/analytics/security_remediation', data);
 }
 
 export interface QualityTrendPoint {
@@ -232,6 +280,12 @@ export interface QualityTrendPoint {
   projects: number;
   /** Estimated time to fix every open issue. */
   remediationEffortMinutes: number;
+  /** Of the projects with a security breakdown, those with no open Blocker or High security issue. */
+  secureProjects?: number;
+  /** Open issues with a security impact by severity, BLOCKER to INFO, of the projects with that breakdown. */
+  securityBySeverity?: Record<string, number>;
+  /** Projects whose latest analysis reports security issues by severity (analyses since SonarQube 10.6). */
+  securityProjects?: number;
   vulnerabilities: number;
 }
 
@@ -242,28 +296,7 @@ export function getQualityTrend(data: {
   timeZone?: string;
   to?: string;
 }): Promise<{ period: OrganizationActivity['period']; timeline: QualityTrendPoint[] }> {
-  return getJSON('/api/analytics/quality_trend', data);
-}
-
-export interface ExpiringException {
-  expired: boolean;
-  expiresAt: string;
-  filePath?: string;
-  issueKey: string;
-  issueStatus: 'ACCEPTED' | 'FALSE_POSITIVE';
-  projectKey: string;
-  projectName?: string;
-  rule: string;
-  ruleName?: string;
-}
-
-export function getExpiringExceptions(data: {
-  organization: string;
-  p?: number;
-  ps?: number;
-  withinDays?: number;
-}): Promise<{ exceptions: ExpiringException[]; paging: AnalyticsPaging }> {
-  return getJSON('/api/analytics/expiring_exceptions', data);
+  return cachedGet('/api/analytics/quality_trend', data);
 }
 
 export interface ResolutionCounts {
@@ -291,7 +324,7 @@ export function getIssueResolutions(data: {
   timeZone?: string;
   to?: string;
 }): Promise<IssueResolutions> {
-  return getJSON('/api/analytics/issue_resolutions', data);
+  return cachedGet('/api/analytics/issue_resolutions', data);
 }
 
 /** Counts by type, then severity. */
@@ -358,8 +391,6 @@ export function getExceptions(data: {
 }> {
   return getJSON('/api/analytics/exceptions', data);
 }
-
-export type AuditCategory = 'STATUS' | 'SEVERITY' | 'COMMENT' | 'EXCEPTION_REASON';
 
 export type AuditAction =
   | 'ACCEPTED'
@@ -465,7 +496,13 @@ export interface ScanComparison {
   newIssues: ScanIssueCounts;
   project: { key: string; name: string };
   remediated: ScanIssueCounts & { complete: boolean; retentionDays: number };
-  severityChanges: { lowered: number; raised: number; total: number };
+  severityChanges: {
+    /** Counted by the severity each issue ended with; missing from older servers. */
+    bySeverity?: Partial<Record<string, number>>;
+    lowered: number;
+    raised: number;
+    total: number;
+  };
 }
 
 export interface ScanComparisonRequest {
@@ -475,8 +512,11 @@ export interface ScanComparisonRequest {
   project: string;
 }
 
+/** Serves both the summary of a scan comparison and each of its paged lists. */
+const SCAN_COMPARISON_URL = '/api/analytics/scan_comparison';
+
 export function getScanComparison(data: ScanComparisonRequest): Promise<ScanComparison> {
-  return getJSON('/api/analytics/scan_comparison', data);
+  return getJSON(SCAN_COMPARISON_URL, data);
 }
 
 export enum ScanList {
@@ -494,7 +534,7 @@ export function getScanComparisonIssues(
     ps?: number;
   },
 ): Promise<{ issues: AnalyticsIssue[]; paging: AnalyticsPaging }> {
-  return getJSON('/api/analytics/scan_comparison', data);
+  return getJSON(SCAN_COMPARISON_URL, data);
 }
 
 /** One page of the severity or exception changes of a scan comparison. */
@@ -505,7 +545,7 @@ export function getScanComparisonChanges(
     ps?: number;
   },
 ): Promise<{ changes: ScanChange[]; paging: AnalyticsPaging }> {
-  return getJSON('/api/analytics/scan_comparison', data);
+  return getJSON(SCAN_COMPARISON_URL, data);
 }
 
 export interface CustomRuleStats {
@@ -540,4 +580,38 @@ export function getCustomRules(data: {
   to?: string;
 }): Promise<{ period: OrganizationActivity['period']; rules: CustomRuleStats[] }> {
   return getJSON('/api/analytics/custom_rules', data);
+}
+
+/** The signals the organization health score is made of, in the order they are shown. */
+export const HEALTH_SIGNALS = [
+  'qualityGates',
+  'security',
+  'velocity',
+  'reliability',
+  'freshness',
+] as const;
+export type HealthSignal = (typeof HEALTH_SIGNALS)[number];
+/** Whole percentages, one per signal, that add up to 100. */
+export type HealthWeightValues = Record<HealthSignal, number>;
+
+export interface HealthWeights {
+  /** False while the organization uses the defaults. */
+  custom: boolean;
+  defaults: HealthWeightValues;
+  weights: HealthWeightValues;
+}
+
+export function getHealthWeights(organization: string): Promise<HealthWeights> {
+  return getJSON('/api/analytics/health_weights', { organization });
+}
+
+export function setHealthWeights(
+  organization: string,
+  weights: HealthWeightValues,
+): Promise<HealthWeights> {
+  return postJSON('/api/analytics/set_health_weights', { organization, ...weights });
+}
+
+export function resetHealthWeights(organization: string): Promise<HealthWeights> {
+  return postJSON('/api/analytics/set_health_weights', { organization, reset: true });
 }

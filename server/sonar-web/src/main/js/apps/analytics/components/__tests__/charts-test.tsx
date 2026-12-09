@@ -19,10 +19,8 @@
  */
 
 import { render, screen } from '@testing-library/react';
-import { renderComponent } from '../../../../helpers/testReactTestingUtils';
 import Delta, { toDelta } from '../charts/Delta';
 import InlineBar from '../charts/InlineBar';
-import SegmentedMeter from '../charts/SegmentedMeter';
 import Sparkline from '../charts/Sparkline';
 
 describe('toDelta', () => {
@@ -66,21 +64,6 @@ it('draws a sparkline only with at least two values', () => {
 
   rerender(<Sparkline color="blue" values={[3]} />);
   expect(screen.queryByTestId('sparkline')).not.toBeInTheDocument();
-});
-
-it('prints every segment count and share of a meter', () => {
-  renderComponent(
-    <SegmentedMeter
-      segments={[
-        { key: 'a', color: 'green', label: 'Succeeded', value: 3 },
-        { key: 'b', color: 'red', label: 'Failed', value: 1 },
-      ]}
-    />,
-  );
-
-  expect(screen.getByText('Succeeded')).toBeInTheDocument();
-  expect(screen.getByText('75%')).toBeInTheDocument();
-  expect(screen.getByText('25%')).toBeInTheDocument();
 });
 
 it('keeps the number of an inline bar readable', () => {

@@ -78,11 +78,12 @@ public class ProjectMeasureDao implements Dao {
   }
 
   /**
-   * Streams the given measures of every main branch analysis of the organization's projects in [{@code fromDate}, {@code toDate}),
-   * oldest first.
+   * Streams the given measures of every main branch analysis of the organization's projects in [{@code periodStart},
+   * {@code toDate}), oldest first, preceded by the last analysis of each main branch before {@code periodStart} when it is
+   * not older than {@code fromDate}: the state each project starts the period with.
    */
-  public void scrollMainBranchHistoryForOrganization(DbSession dbSession, String organizationUuid, long fromDate, long toDate,
-    List<String> metricKeys, ResultHandler<MainBranchMeasureHistoryDto> handler) {
-    mapper(dbSession).scrollMainBranchHistoryForOrganization(organizationUuid, fromDate, toDate, metricKeys, handler);
+  public void scrollMainBranchHistoryForOrganization(DbSession dbSession, String organizationUuid, long fromDate, long periodStart,
+    long toDate, List<String> metricKeys, ResultHandler<MainBranchMeasureHistoryDto> handler) {
+    mapper(dbSession).scrollMainBranchHistoryForOrganization(organizationUuid, fromDate, periodStart, toDate, metricKeys, handler);
   }
 }

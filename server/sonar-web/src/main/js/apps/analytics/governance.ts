@@ -38,7 +38,6 @@ export const REPORT_ISSUE_TYPES = [
   'CODE_SMELL',
   'SECURITY_HOTSPOT',
 ] as const;
-export type ReportIssueType = (typeof REPORT_ISSUE_TYPES)[number];
 
 /** The audiences of the governance reports. */
 export enum ReportGroup {
@@ -56,7 +55,8 @@ export function sumTypeSeverity(
   const total: TypeSeverityCounts = {};
   projects.forEach(({ issues }) => {
     Object.entries(issues).forEach(([type, bySeverity]) => {
-      const row = (total[type] = total[type] ?? {});
+      total[type] ??= {};
+      const row = total[type];
       Object.entries(bySeverity ?? {}).forEach(([severity, count]) => {
         row[severity] = (row[severity] ?? 0) + (count ?? 0);
       });

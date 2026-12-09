@@ -56,7 +56,8 @@ public class QualityTrendAction implements AnalyticsWsAction {
       .setDescription("State of the organization's main branches at the end of every day or week of a period: how many projects " +
         "pass or fail their quality gate, how many open issues, vulnerabilities and blocker issues they have, and the " +
         "estimated time to fix all of them; open issues by severity and by type (hotspots to review included), accepted and " +
-        "false-positive issues. " +
+        "false-positive issues; open security issues by severity, and how many projects have no open Blocker or High " +
+        "security issue ('secureProjects') among those whose analyses report that breakdown ('securityProjects'). " +
         "A project counts from its first analysis in the year before the period.<br/>" +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
@@ -80,7 +81,7 @@ public class QualityTrendAction implements AnalyticsWsAction {
 
       QualityTrendAggregator aggregator = new QualityTrendAggregator(period);
       dbClient.projectMeasureDao().scrollMainBranchHistoryForOrganization(dbSession, organization.getUuid(),
-        period.startMs() - QualityTrendAggregator.LOOKBACK_MS, period.endMs(), QualityTrendAggregator.METRIC_KEYS, aggregator);
+        period.startMs() - QualityTrendAggregator.LOOKBACK_MS, period.startMs(), period.endMs(), QualityTrendAggregator.METRIC_KEYS, aggregator);
 
       List<LocalDate> starts = period.bucketStarts();
       List<Point> points = aggregator.points();
@@ -108,6 +109,9 @@ public class QualityTrendAction implements AnalyticsWsAction {
             .prop("falsePositiveIssues", point.falsePositiveIssues());
           writeBreakdown(json, "bySeverity", QualityTrendAggregator.SEVERITIES, point.bySeverity());
           writeBreakdown(json, "byType", QualityTrendAggregator.TYPES, point.byType());
+          json.prop("securityProjects", point.securityProjects())
+            .prop("secureProjects", point.secureProjects());
+          writeBreakdown(json, "securityBySeverity", QualityTrendAggregator.SECURITY_SEVERITIES, point.securityBySeverity());
           json.endObject();
         }
         json.endArray().endObject();

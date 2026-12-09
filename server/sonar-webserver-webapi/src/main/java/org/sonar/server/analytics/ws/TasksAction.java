@@ -58,6 +58,7 @@ public class TasksAction implements AnalyticsWsAction {
   public void define(WebService.NewController controller) {
     WebService.NewAction action = controller.createAction("tasks")
       .setDescription("Finished background tasks of the organization's projects submitted in a period.<br/>" +
+        AnalyticsJson.PAGING_LIMIT_NOTE +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
       .setInternal(true)

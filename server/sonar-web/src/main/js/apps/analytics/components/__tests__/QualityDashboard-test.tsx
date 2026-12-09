@@ -288,3 +288,18 @@ it('shows how fast security issues get fixed against their SLA', async () => {
   // the period starts before the closed issues retention
   expect(screen.getByText(/^analytics\.security\.retention_note\.30/)).toBeInTheDocument();
 });
+
+it('explains how each security figure is calculated, with the SLA of each severity', async () => {
+  const user = userEvent.setup();
+  renderComponent(<QualityDashboard organization="my-org" period={30} />);
+
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'analytics.info_about.analytics.security.open_past_sla',
+    }),
+  );
+  expect(await screen.findByText('analytics.security.open_past_sla.info')).toBeInTheDocument();
+  expect(screen.getByText('analytics.security.sla.info')).toBeInTheDocument();
+  // the severities table shows the same SLA: the popover adds one more
+  expect(screen.getAllByText('analytics.brief.days.30')).toHaveLength(2);
+});

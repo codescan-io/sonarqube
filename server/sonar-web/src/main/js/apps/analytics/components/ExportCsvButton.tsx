@@ -20,9 +20,11 @@
 
 import { Button, ButtonSize, IconDownload } from '@sonarsource/echoes-react';
 import * as React from 'react';
-import { addGlobalErrorMessage } from '~design-system';
-import { translate } from '../../../helpers/l10n';
-import { CsvTable, downloadCsv } from '../csv';
+import { addGlobalErrorMessage, addGlobalWarningMessage } from '~design-system';
+import { formatMeasure } from '~sonar-aligned/helpers/measures';
+import { MetricType } from '~sonar-aligned/types/metrics';
+import { translate, translateWithParameters } from '../../../helpers/l10n';
+import { CsvTable, MAX_EXPORT_ROWS, downloadCsv } from '../csv';
 import { useIsReport } from '../report';
 
 interface Props {
@@ -44,7 +46,16 @@ export default function ExportCsvButton({ fileName, getTable, label }: Readonly<
   const handleClick = async () => {
     setBusy(true);
     try {
-      downloadCsv(fileName, await getTable());
+      const table = await getTable();
+      downloadCsv(fileName, table);
+      if (table.truncated) {
+        addGlobalWarningMessage(
+          translateWithParameters(
+            'analytics.export.truncated',
+            formatMeasure(MAX_EXPORT_ROWS, MetricType.Integer),
+          ),
+        );
+      }
     } catch {
       addGlobalErrorMessage(translate('analytics.export.failed'));
     } finally {

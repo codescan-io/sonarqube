@@ -87,6 +87,11 @@ public class ScanComparisonAction implements AnalyticsWsAction {
   static final String PARAM_PROJECT = "project";
   static final String PARAM_BASE_ANALYSIS = "baseAnalysis";
   static final String PARAM_ANALYSIS = "analysis";
+  private static final String FIELD_ANALYSIS = "analysis";
+  private static final String FIELD_BASE = "base";
+  private static final String OUTCOME_ACCEPTED = "ACCEPTED";
+  private static final String OUTCOME_FALSE_POSITIVE = "FALSE_POSITIVE";
+  private static final String OUTCOME_REOPENED = "REOPENED";
   static final String PARAM_LIST = "list";
   static final String LIST_NEW = "new";
   static final String LIST_REMEDIATED = "remediated";
@@ -116,11 +121,12 @@ public class ScanComparisonAction implements AnalyticsWsAction {
     WebService.NewAction action = controller.createAction("scan_comparison")
       .setDescription("Compares an analysis of a project's main branch with an earlier one: the counts of both (issues by type and " +
         "severity, accepted, false positives, quality gate), how many issues the analyses in between raised (new) and fixed or removed " +
-        "(remediated), and how many changed severity or were accepted, marked as false positive or reopened in between. " +
+        "(remediated), and how many changed severity (by the severity they ended with) or were accepted, marked as false positive or reopened in between. " +
         "Security hotspots are only counted.<br/>" +
-        "With '" + PARAM_LIST + "', returns one page of that list instead: the issues or changes themselves, any number of them.<br/>" +
+        "With '" + PARAM_LIST + "', returns one page of that list instead: the issues or changes themselves.<br/>" +
         "Closed issues are deleted after '" + DAYS_BEFORE_DELETING_CLOSED_ISSUES + "' days: when the earlier analysis is older, " +
         "the remediated issues listed are incomplete ('remediated.complete' is false), while the counts stay exact.<br/>" +
+        AnalyticsJson.PAGING_LIMIT_NOTE +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
       .setInternal(true)
@@ -174,12 +180,14 @@ public class ScanComparisonAction implements AnalyticsWsAction {
           .map(ScanComparisonAction::processedAt).orElse(null));
 
       String list = request.param(PARAM_LIST);
+      // checked before anything is written, so a page past the limit is answered with a 400, not a cut-off 200
+      Pagination pagination = AnalyticsJson.pagination(request);
       try (JsonWriter json = response.newJsonWriter()) {
         json.beginObject();
         if (list == null) {
           writeSummary(json, dbSession, project, branch, base, current, range);
         } else {
-          writeList(json, dbSession, range, list, AnalyticsJson.pagination(request));
+          writeList(json, dbSession, range, list, pagination);
         }
         json.endObject();
       }
@@ -200,8 +208,8 @@ public class ScanComparisonAction implements AnalyticsWsAction {
     int retentionDays = configuration.getInt(DAYS_BEFORE_DELETING_CLOSED_ISSUES).orElse(IssueResolutionsAction.DEFAULT_RETENTION_DAYS);
 
     json.name("project").beginObject().prop("key", project.getKey()).prop("name", project.getName()).endObject();
-    writeAnalysis(json, "base", base);
-    writeAnalysis(json, "analysis", current);
+    writeAnalysis(json, FIELD_BASE, base);
+    writeAnalysis(json, FIELD_ANALYSIS, current);
     writeMeasures(json, dbSession, branch, base, current);
 
     json.name("newIssues").beginObject();
@@ -258,6 +266,17 @@ public class ScanComparisonAction implements AnalyticsWsAction {
       .endObject();
   }
 
+  private void readMeasures(DbSession dbSession, BranchDto branch, Map<String, String> keysByUuid, SnapshotDto analysis,
+    Map<String, ProjectMeasureDto> measures) {
+    PastMeasureQuery query = new PastMeasureQuery(branch.getUuid(), new ArrayList<>(keysByUuid.keySet()), analysis.getCreatedAt(),
+      analysis.getCreatedAt() + 1);
+    for (ProjectMeasureDto measure : dbClient.projectMeasureDao().selectPastMeasures(dbSession, query)) {
+      if (analysis.getUuid().equals(measure.getAnalysisUuid())) {
+        measures.put(keysByUuid.get(measure.getMetricUuid()), measure);
+      }
+    }
+  }
+
   private void writeMeasures(JsonWriter json, DbSession dbSession, BranchDto branch, SnapshotDto base, SnapshotDto current) {
     Map<String, String> keysByUuid = new HashMap<>();
     for (MetricDto metric : dbClient.metricDao().selectByKeys(dbSession, METRIC_KEYS)) {
@@ -266,35 +285,43 @@ public class ScanComparisonAction implements AnalyticsWsAction {
     Map<String, ProjectMeasureDto> baseMeasures = new HashMap<>();
     Map<String, ProjectMeasureDto> currentMeasures = new HashMap<>();
     if (!keysByUuid.isEmpty()) {
-      for (ProjectMeasureDto measure : dbClient.projectMeasureDao().selectPastMeasures(dbSession, new PastMeasureQuery(branch.getUuid(),
-        new ArrayList<>(keysByUuid.keySet()), base.getCreatedAt(), current.getCreatedAt() + 1))) {
-        String key = keysByUuid.get(measure.getMetricUuid());
-        if (base.getUuid().equals(measure.getAnalysisUuid())) {
-          baseMeasures.put(key, measure);
-        } else if (current.getUuid().equals(measure.getAnalysisUuid())) {
-          currentMeasures.put(key, measure);
-        }
-      }
+      // Only the two analyses compared, each by its own date: the range between them can hold years of analyses.
+      readMeasures(dbSession, branch, keysByUuid, base, baseMeasures);
+      readMeasures(dbSession, branch, keysByUuid, current, currentMeasures);
     }
     json.name("measures").beginArray();
     for (String key : METRIC_KEYS) {
       ProjectMeasureDto before = baseMeasures.get(key);
       ProjectMeasureDto after = currentMeasures.get(key);
-      if (before == null && after == null) {
-        continue;
+      if (before != null || after != null) {
+        writeMeasure(json, key, before, after);
       }
-      json.beginObject().prop("metric", key);
-      if (ALERT_STATUS_KEY.equals(key)) {
-        json.prop("base", before == null ? null : before.getData())
-          .prop("analysis", after == null ? null : after.getData());
-      } else {
-        long beforeValue = before == null || before.getValue() == null ? 0 : before.getValue().longValue();
-        long afterValue = after == null || after.getValue() == null ? 0 : after.getValue().longValue();
-        json.prop("base", beforeValue).prop("analysis", afterValue).prop("change", afterValue - beforeValue);
-      }
-      json.endObject();
     }
     json.endArray();
+  }
+
+  private static void writeMeasure(JsonWriter json, String key, @Nullable ProjectMeasureDto before, @Nullable ProjectMeasureDto after) {
+    json.beginObject().prop("metric", key);
+    if (ALERT_STATUS_KEY.equals(key)) {
+      json.prop(FIELD_BASE, dataOf(before)).prop(FIELD_ANALYSIS, dataOf(after));
+    } else {
+      long beforeValue = valueOf(before);
+      long afterValue = valueOf(after);
+      json.prop(FIELD_BASE, beforeValue).prop(FIELD_ANALYSIS, afterValue).prop("change", afterValue - beforeValue);
+    }
+    json.endObject();
+  }
+
+  @CheckForNull
+  private static String dataOf(@Nullable ProjectMeasureDto measure) {
+    return measure == null ? null : measure.getData();
+  }
+
+  private static long valueOf(@Nullable ProjectMeasureDto measure) {
+    if (measure == null || measure.getValue() == null) {
+      return 0;
+    }
+    return measure.getValue().longValue();
   }
 
   private static long sum(List<IssueGroupCountDto> counts) {
@@ -373,16 +400,25 @@ public class ScanComparisonAction implements AnalyticsWsAction {
       json.name("severityChanges").beginObject()
         .prop("total", severityChanges.size())
         .prop("raised", raised)
-        .prop("lowered", severityChanges.size() - raised)
-        .endObject();
+        .prop("lowered", severityChanges.size() - raised);
+      // counted by the severity each issue ended with
+      Map<String, Integer> bySeverity = new LinkedHashMap<>();
+      severityChanges.forEach(t -> {
+        if (t.severityTo != null) {
+          bySeverity.merge(t.severityTo, 1, Integer::sum);
+        }
+      });
+      json.name("bySeverity").beginObject();
+      bySeverity.forEach((severity, count) -> json.prop(severity, (long) count));
+      json.endObject().endObject();
 
       Map<String, Integer> outcomes = new LinkedHashMap<>();
-      outcomes.put("ACCEPTED", 0);
-      outcomes.put("FALSE_POSITIVE", 0);
-      outcomes.put("REOPENED", 0);
+      outcomes.put(OUTCOME_ACCEPTED, 0);
+      outcomes.put(OUTCOME_FALSE_POSITIVE, 0);
+      outcomes.put(OUTCOME_REOPENED, 0);
       exceptionChanges().forEach(t -> outcomes.merge(t.exceptionOutcome(), 1, Integer::sum));
       json.name("exceptionChanges").beginObject();
-      outcomes.forEach((outcome, count) -> json.prop(outcome.equals("FALSE_POSITIVE") ? "falsePositive" : outcome.toLowerCase(Locale.ENGLISH),
+      outcomes.forEach((outcome, count) -> json.prop(outcome.equals(OUTCOME_FALSE_POSITIVE) ? "falsePositive" : outcome.toLowerCase(Locale.ENGLISH),
         count.intValue()));
       json.endObject();
     }
@@ -451,13 +487,13 @@ public class ScanComparisonAction implements AnalyticsWsAction {
         return null;
       }
       if (RESOLUTION_WONT_FIX.equals(resolutionTo)) {
-        return "ACCEPTED";
+        return OUTCOME_ACCEPTED;
       }
       if (RESOLUTION_FALSE_POSITIVE.equals(resolutionTo)) {
-        return "FALSE_POSITIVE";
+        return OUTCOME_FALSE_POSITIVE;
       }
       boolean wasException = RESOLUTION_WONT_FIX.equals(resolutionFrom) || RESOLUTION_FALSE_POSITIVE.equals(resolutionFrom);
-      return wasException && isEmpty(resolutionTo) ? "REOPENED" : null;
+      return wasException && isEmpty(resolutionTo) ? OUTCOME_REOPENED : null;
     }
   }
 }

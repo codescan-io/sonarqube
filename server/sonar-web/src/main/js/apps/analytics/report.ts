@@ -42,6 +42,35 @@ export enum AnalyticsTab {
 
 export const ANALYTICS_TABS = Object.values(AnalyticsTab);
 
+/** Parts of a tab that the side panel links to directly. */
+export enum AnalyticsSection {
+  Compliance = 'compliance',
+  ScanComparison = 'scan',
+  Exceptions = 'exceptions',
+  Findings = 'findings',
+  Posture = 'posture',
+  Remediation = 'remediation',
+  Audit = 'audit',
+  CustomRules = 'rules',
+}
+
+/** The tab each section is on. */
+export const SECTION_TABS: Record<AnalyticsSection, AnalyticsTab> = {
+  [AnalyticsSection.Compliance]: AnalyticsTab.Governance,
+  [AnalyticsSection.ScanComparison]: AnalyticsTab.Governance,
+  [AnalyticsSection.Exceptions]: AnalyticsTab.Governance,
+  [AnalyticsSection.Findings]: AnalyticsTab.Risk,
+  [AnalyticsSection.Posture]: AnalyticsTab.Risk,
+  [AnalyticsSection.Remediation]: AnalyticsTab.Risk,
+  [AnalyticsSection.Audit]: AnalyticsTab.Governance,
+  [AnalyticsSection.CustomRules]: AnalyticsTab.Governance,
+};
+
+/** The element id a section's heading or card carries, for the side panel to scroll to. */
+export function sectionId(section: AnalyticsSection) {
+  return `analytics-section-${section}`;
+}
+
 /** Tabs that show a period. Projects shows each project as it is now. */
 export function hasPeriod(tab: AnalyticsTab) {
   return tab !== AnalyticsTab.Projects;

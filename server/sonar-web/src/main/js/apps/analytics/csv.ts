@@ -26,6 +26,8 @@ export type CsvValue = string | number | boolean | null | undefined;
 export interface CsvTable {
   header: string[];
   rows: CsvValue[][];
+  /** Rows were left out: the list had more than {@link MAX_EXPORT_ROWS}. */
+  truncated?: boolean;
 }
 
 /**
@@ -67,6 +69,7 @@ export function downloadCsv(fileName: string, table: CsvTable) {
 /** Past this many rows an export stops: enough for any review, and the browser stays responsive. */
 export const MAX_EXPORT_ROWS = 10_000;
 const EXPORT_PAGE_SIZE = 100;
+const EXPORT_PAGE_CONCURRENCY = 4;
 
 /**
  * Every item of a paged list, page after page, up to {@link MAX_EXPORT_ROWS}. {@code truncated} tells whether some were
@@ -76,15 +79,20 @@ export async function fetchAllPages<T>(
   fetchPage: (p: number, ps: number) => Promise<{ items: T[]; paging: AnalyticsPaging }>,
   max = MAX_EXPORT_ROWS,
 ): Promise<{ items: T[]; truncated: boolean }> {
-  const items: T[] = [];
-  let total = Infinity;
-  for (let p = 1; items.length < Math.min(total, max); p++) {
-    // eslint-disable-next-line no-await-in-loop -- pages come one after the other
-    const page = await fetchPage(p, EXPORT_PAGE_SIZE);
-    total = page.paging.total;
-    items.push(...page.items);
-    if (page.items.length < EXPORT_PAGE_SIZE) {
-      break;
+  // The first page gives the total; the others are then asked for a few at a time, so a 10,000 row export takes a
+  // few round trips instead of a hundred, without flooding the server.
+  const first = await fetchPage(1, EXPORT_PAGE_SIZE);
+  const { total } = first.paging;
+  const items: T[] = [...first.items];
+  const lastPage = Math.ceil(Math.min(total, max) / EXPORT_PAGE_SIZE);
+  if (first.items.length === EXPORT_PAGE_SIZE) {
+    for (let from = 2; from <= lastPage; from += EXPORT_PAGE_CONCURRENCY) {
+      const batch = [];
+      for (let p = from; p < from + EXPORT_PAGE_CONCURRENCY && p <= lastPage; p++) {
+        batch.push(fetchPage(p, EXPORT_PAGE_SIZE));
+      }
+      // eslint-disable-next-line no-await-in-loop -- one batch after the other
+      (await Promise.all(batch)).forEach((page) => items.push(...page.items));
     }
   }
   return { items: items.slice(0, max), truncated: total > max };

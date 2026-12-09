@@ -62,36 +62,45 @@ const DATE_PRESETS = [
   DatePreset.Custom,
 ];
 
-/**
- * One toolbar above everything it scopes, followed by a chip for every active filter -
- * including the ones set by clicking a chart - so each can be removed on its own.
- */
-export default function AnalyticsFilters({
-  filters,
-  onChange,
-  onReset,
-  projects,
-}: Readonly<Props>) {
-  const isReport = useIsReport();
-  const projectOptions = React.useMemo(
-    () => projects.map(({ key, name }) => ({ value: key, label: name })),
-    [projects],
+interface FilterChip {
+  key: string;
+  label: string;
+  remove: () => void;
+}
+
+/** The teams to filter by: every project tag, sorted, then untagged projects; none when no project is tagged. */
+function tagOptionsOf(projects: AnalyticsProject[]) {
+  const tags = [...new Set(projects.flatMap(({ tags: projectTags }) => projectTags))].sort((a, b) =>
+    a.localeCompare(b),
   );
+  if (tags.length === 0) {
+    return [];
+  }
+  return [
+    ...tags.map((tag) => ({ value: tag, label: tag })),
+    { value: UNTAGGED, label: translate('analytics.teams.untagged') },
+  ];
+}
 
-  const tagOptions = React.useMemo(() => {
-    const tags = [...new Set(projects.flatMap(({ tags: projectTags }) => projectTags))].sort(
-      (a, b) => a.localeCompare(b),
-    );
-    if (tags.length === 0) {
-      return [];
-    }
-    return [
-      ...tags.map((tag) => ({ value: tag, label: tag })),
-      { value: UNTAGGED, label: translate('analytics.teams.untagged') },
-    ];
-  }, [projects]);
+/** The name of a team filter, untagged projects included. */
+function teamName(tag: string) {
+  return tag === UNTAGGED ? translate('analytics.teams.untagged') : tag;
+}
 
-  const chips: Array<{ key: string; label: string; remove: () => void }> = [];
+/** The name of a background task status filter, projects with no task included. */
+function taskStatusName(status: string) {
+  return status === NO_TASK
+    ? translate('analytics.chart.no_task')
+    : translate('background_task.status', status);
+}
+
+/** A chip for every active filter, each removing its own filter. */
+function filterChips(
+  filters: AnalyticsFilterState,
+  projects: AnalyticsProject[],
+  onChange: Props['onChange'],
+): FilterChip[] {
+  const chips: FilterChip[] = [];
   if (filters.datePreset !== DatePreset.AnyTime) {
     chips.push({
       key: 'date',
@@ -109,9 +118,7 @@ export default function AnalyticsFilters({
   if (filters.tag) {
     chips.push({
       key: 'tag',
-      label: `${translate('analytics.filter.team')}: ${
-        filters.tag === UNTAGGED ? translate('analytics.teams.untagged') : filters.tag
-      }`,
+      label: `${translate('analytics.filter.team')}: ${teamName(filters.tag)}`,
       remove: () => onChange({ tag: undefined }),
     });
   }
@@ -139,11 +146,7 @@ export default function AnalyticsFilters({
   if (filters.taskStatus) {
     chips.push({
       key: 'taskStatus',
-      label: `${translate('analytics.chart.background_tasks')}: ${
-        filters.taskStatus === NO_TASK
-          ? translate('analytics.chart.no_task')
-          : translate('background_task.status', filters.taskStatus)
-      }`,
+      label: `${translate('analytics.chart.background_tasks')}: ${taskStatusName(filters.taskStatus)}`,
       remove: () => onChange({ taskStatus: undefined }),
     });
   }
@@ -154,6 +157,28 @@ export default function AnalyticsFilters({
       remove: () => onChange({ recency: undefined }),
     });
   }
+  return chips;
+}
+
+/**
+ * One toolbar above everything it scopes, followed by a chip for every active filter -
+ * including the ones set by clicking a chart - so each can be removed on its own.
+ */
+export default function AnalyticsFilters({
+  filters,
+  onChange,
+  onReset,
+  projects,
+}: Readonly<Props>) {
+  const isReport = useIsReport();
+  const projectOptions = React.useMemo(
+    () => projects.map(({ key, name }) => ({ value: key, label: name })),
+    [projects],
+  );
+
+  const tagOptions = React.useMemo(() => tagOptionsOf(projects), [projects]);
+
+  const chips = filterChips(filters, projects, onChange);
 
   if (isReport) {
     return null;

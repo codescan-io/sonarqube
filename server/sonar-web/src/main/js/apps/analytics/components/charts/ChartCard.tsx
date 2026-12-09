@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import styled from '@emotion/styled';
 import { Text } from '@sonarsource/echoes-react';
 import classNames from 'classnames';
 import * as React from 'react';
@@ -39,12 +40,12 @@ interface Props {
 export default function ChartCard(props: Readonly<Props>) {
   const { action, children, className, description, loading = false, title } = props;
   return (
-    <Card className={classNames('sw-flex sw-flex-col sw-gap-4 sw-min-w-0', className)}>
+    <Frame className={classNames('sw-flex sw-flex-col sw-gap-5 sw-min-w-0', className)}>
       <div className="sw-flex sw-items-start sw-justify-between sw-gap-4">
         <div>
-          <h3 className="sw-heading-sm">{title}</h3>
+          <Title className="sw-heading-sm">{title}</Title>
           {description && (
-            <Text as="p" className="sw-mt-1" isSubdued>
+            <Text as="p" className="sw-mt-3" isSubdued>
               {description}
             </Text>
           )}
@@ -57,6 +58,30 @@ export default function ChartCard(props: Readonly<Props>) {
       >
         {children}
       </div>
-    </Card>
+    </Frame>
   );
 }
+
+const Frame = styled(Card)`
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 4%),
+    0 4px 16px rgb(0 0 0 / 4%);
+`;
+
+/** The title, underlined with a short accent bar. */
+const Title = styled.h3`
+  position: relative;
+  padding-bottom: 8px;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 32px;
+    height: 3px;
+    border-radius: 2px;
+    background-color: var(--echoes-color-background-accent-default);
+  }
+`;

@@ -35,7 +35,6 @@ import org.sonar.db.component.ProjectData;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.server.exceptions.BadRequestException;
 import org.sonar.server.exceptions.ForbiddenException;
-import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -192,16 +191,20 @@ class ActivityActionIT {
 
   @Test
   void fail_on_invalid_parameters() {
-    assertThatThrownBy(() -> call("2026-10-14", "2026-10-01").execute())
+    TestRequest reversed = call("2026-10-14", "2026-10-01");
+    assertThatThrownBy(reversed::execute)
       .isInstanceOf(BadRequestException.class)
       .hasMessage("'from' must be before or equal to 'to'");
-    assertThatThrownBy(() -> call("2026-01-01", "2026-10-14").execute())
+    TestRequest tooLong = call("2026-01-01", "2026-10-14");
+    assertThatThrownBy(tooLong::execute)
       .isInstanceOf(BadRequestException.class)
       .hasMessage("The period cannot be longer than 180 days");
-    assertThatThrownBy(() -> call("yesterday", "2026-10-14").execute())
+    TestRequest notADate = call("yesterday", "2026-10-14");
+    assertThatThrownBy(notADate::execute)
       .isInstanceOf(BadRequestException.class)
       .hasMessage("'from' must be a date (yyyy-MM-dd), got 'yesterday'");
-    assertThatThrownBy(() -> call("2026-10-13", "2026-10-14").setParam("timeZone", "Mars/Olympus").execute())
+    TestRequest unknownZone = call("2026-10-13", "2026-10-14").setParam("timeZone", "Mars/Olympus");
+    assertThatThrownBy(unknownZone::execute)
       .isInstanceOf(BadRequestException.class)
       .hasMessage("'Mars/Olympus' is not a valid time zone");
   }
@@ -210,9 +213,10 @@ class ActivityActionIT {
   void fail_when_organization_does_not_exist() {
     TestRequest request = ws.newRequest().setParam("organization", "unknown").setParam("from", "2026-10-13");
 
+    // answered like an organization the user may not see, so the answer does not tell which keys exist
     assertThatThrownBy(request::execute)
-      .isInstanceOf(NotFoundException.class)
-      .hasMessage("No organization with key 'unknown'");
+      .isInstanceOf(ForbiddenException.class)
+      .hasMessage("Insufficient privileges");
   }
 
   @Test

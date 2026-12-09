@@ -24,11 +24,11 @@ import org.sonar.db.DbClient;
 import org.sonar.db.DbSession;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.property.PropertyDto;
+import org.sonar.server.exceptions.ForbiddenException;
 import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 
 import static org.sonar.db.permission.OrganizationPermission.ADMINISTER;
-import static org.sonar.server.exceptions.NotFoundException.checkFoundWithOptional;
 
 /**
  * Analytics has the same audience as the organization Administration tab: organization administrators,
@@ -64,9 +64,9 @@ public class AnalyticsWsSupport {
     if (!isAnalyticsEnabled(dbSession)) {
       throw new NotFoundException("Analytics is not enabled");
     }
-    OrganizationDto organization = checkFoundWithOptional(
-      dbClient.organizationDao().selectByKey(dbSession, organizationKey),
-      "No organization with key '%s'", organizationKey);
+    // An unknown organization answers like one the user may not see, so the answer does not tell which keys exist.
+    OrganizationDto organization = dbClient.organizationDao().selectByKey(dbSession, organizationKey)
+      .orElseThrow(() -> new ForbiddenException("Insufficient privileges"));
     userSession.checkPermission(ADMINISTER, organization);
     return organization;
   }

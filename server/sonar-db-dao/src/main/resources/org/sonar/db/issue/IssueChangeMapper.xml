@@ -320,6 +320,8 @@
       and coalesce(c.issue_change_creation_date, c.created_at) &gt;= #{fromDate,jdbcType=BIGINT}
       and coalesce(c.issue_change_creation_date, c.created_at) &lt; #{toDate,jdbcType=BIGINT}
       and c.change_data like '%resolution=%'
+    <!-- grouped by issue: the aggregator counts each issue as soon as its changes end, and holds no more than one -->
+    order by c.issue_key
   </select>
 
   <sql id="auditChangeColumns">
@@ -346,6 +348,21 @@
     inner join projects p on p.uuid = pb.project_uuid
     inner join rules r on r.uuid = i.rule_uuid
     left outer join components comp on comp.uuid = i.component_uuid
+    <include refid="auditChangesWhere"/>
+  </sql>
+
+  <!-- the changes of an organization's issues, without the file of each issue; the rules join only keeps the same rows
+       as auditChangesFromWhere, so the total matches the pages that can be listed -->
+  <sql id="auditChangesNarrowFromWhere">
+    from issue_changes c
+    inner join issues i on i.kee = c.issue_key
+    inner join project_branches pb on pb.uuid = c.project_uuid and pb.is_main = ${_true}
+    inner join projects p on p.uuid = pb.project_uuid
+    inner join rules r on r.uuid = i.rule_uuid
+    <include refid="auditChangesWhere"/>
+  </sql>
+
+  <sql id="auditChangesWhere">
     where
       p.organization_uuid = #{query.organizationUuid,jdbcType=VARCHAR}
       and c.created_at &gt;= #{query.minCreatedAt,jdbcType=BIGINT}
@@ -387,15 +404,14 @@
     <include refid="org.sonar.db.common.Common.pagination"/>
   </select>
 
-  <select id="countAuditChangesForOrganization" parameterType="map" resultType="int">
-    select count(1)
-    <include refid="auditChangesFromWhere"/>
-  </select>
-
+  <!-- only what a summary of every change needs: who made it, and what it was -->
   <select id="scrollAuditChangesForOrganization" parameterType="map" resultType="org.sonar.db.issue.IssueAuditChangeDto"
           fetchSize="${_scrollFetchSize}" resultSetType="FORWARD_ONLY">
-    select <include refid="auditChangeColumns"/>
-    <include refid="auditChangesFromWhere"/>
+    select
+      c.change_type as changeType,
+      c.change_data as changeData,
+      c.user_login as userUuid
+    <include refid="auditChangesNarrowFromWhere"/>
   </select>
 
   <select id="selectResolutionAndSeverityChangesOnBranch" parameterType="map" resultType="org.sonar.db.issue.IssueAuditChangeDto">

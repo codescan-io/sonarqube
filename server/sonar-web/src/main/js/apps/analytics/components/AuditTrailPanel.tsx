@@ -62,6 +62,9 @@ const SUMMARY_COLUMNS = [
   'exception_reason',
 ];
 const CHANGE_COLUMNS = ['13%', '15%', '22%', '28%', '22%'];
+/** Message keys shared by the tables and their CSV export. */
+const AUDIT_ANALYSIS = 'analytics.governance.audit.analysis';
+const AUDIT_USER = 'analytics.governance.audit.user';
 
 /** Who accepted, dismissed, reopened, reclassified or commented on which finding, and when. */
 export default function AuditTrailPanel({
@@ -71,7 +74,9 @@ export default function AuditTrailPanel({
   const isReport = useIsReport();
   const [category, setCategory] = React.useState<string | null>(null);
   const [user, setUser] = React.useState<string | null>(null);
-  const [page, setPage] = React.useState(1);
+  // The page is kept with the request it was picked for: a new request starts on page 1 straight away, with no load of
+  // the old page first.
+  const [paging, setPaging] = React.useState<{ page: number; request?: AuditRequest }>({ page: 1 });
   const [pageSize, setPageSize] = React.useState<number>(PAGE_SIZES[0]);
 
   const request = React.useMemo<AuditRequest>(() => {
@@ -85,23 +90,44 @@ export default function AuditTrailPanel({
     };
   }, [organization, period, category, user]);
 
-  React.useEffect(() => setPage(1), [request]);
+  const page = paging.request === request ? paging.page : 1;
+
+  // The user filter lists everyone active over the period, whichever user is picked. With no user picked, the list
+  // itself sums up everyone, so it is asked for separately only once a user is picked. Each answer updates the list
+  // only while it still matches what is shown: until then, the previous list stands in.
+  const [everyone, setEveryone] = React.useState<AuditUserActivity[]>();
+  const shownRequest = React.useRef(request);
+  shownRequest.current = request;
 
   const { data, error, loading, reload } = useLoaded(
-    () => getIssueAudit({ ...request, p: page, ps: pageSize }),
+    () =>
+      getIssueAudit({ ...request, p: page, ps: pageSize }).then((result) => {
+        if (request.user === undefined && shownRequest.current === request) {
+          setEveryone(result.users);
+        }
+        return result;
+      }),
     [request, page, pageSize],
   );
-  // the user filter lists everyone active over the period, whichever user is picked
-  const { data: everyone } = useLoaded(
-    () => getIssueAudit({ ...request, user: undefined, ps: 1 }).then((r) => r.users),
-    [request.organization, request.from, request.categories],
+  const filtered = request.user !== undefined;
+  useLoaded(
+    () =>
+      filtered
+        ? getIssueAudit({ ...request, user: undefined, ps: 1 }).then(({ users }) => {
+            const shown = shownRequest.current;
+            if (shown.user !== undefined && sameScope(shown, request)) {
+              setEveryone(users);
+            }
+          })
+        : Promise.resolve(),
+    [request.organization, request.from, request.categories, filtered],
   );
 
   const exportAll = async () => {
-    const { items } = await fetchAllPages((p, ps) =>
+    const { items, truncated } = await fetchAllPages((p, ps) =>
       getIssueAudit({ ...request, p, ps }).then((r) => ({ items: r.changes, paging: r.paging })),
     );
-    return auditTable(items);
+    return { ...auditTable(items), truncated };
   };
 
   if (data === undefined) {
@@ -122,9 +148,7 @@ export default function AuditTrailPanel({
         action={
           <ExportCsvButton
             fileName={exportFileName('audit-by-user', organization)}
-            getTable={() =>
-              auditUsersTable(data.users, translate('analytics.governance.audit.analysis'))
-            }
+            getTable={() => auditUsersTable(data.users, translate(AUDIT_ANALYSIS))}
           />
         }
         className="sw-col-span-12"
@@ -152,7 +176,7 @@ export default function AuditTrailPanel({
                   value={category}
                 />
                 <Select
-                  ariaLabel={translate('analytics.governance.audit.user')}
+                  ariaLabel={translate(AUDIT_USER)}
                   className="sw-w-abs-200"
                   data={(everyone ?? [])
                     .filter(
@@ -187,15 +211,26 @@ export default function AuditTrailPanel({
         )}
         <Pagination
           onChange={(p, ps) => {
-            setPage(p);
+            setPaging({ page: p, request });
             setPageSize(ps);
           }}
           page={page}
           pageSize={pageSize}
+          serverPaged
           total={data.paging.total}
         />
       </ChartCard>
     </div>
+  );
+}
+
+/** Whether two requests select the same changes, whoever made them. */
+function sameScope(a: AuditRequest, b: AuditRequest) {
+  return (
+    a.organization === b.organization &&
+    a.from === b.from &&
+    a.timeZone === b.timeZone &&
+    a.categories === b.categories
   );
 }
 
@@ -215,7 +250,7 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
         columnWidths={widths}
         header={
           <TableRow>
-            <ContentCell>{translate('analytics.governance.audit.user')}</ContentCell>
+            <ContentCell>{translate(AUDIT_USER)}</ContentCell>
             <NumericalCell>{translate('analytics.governance.total')}</NumericalCell>
             {SUMMARY_COLUMNS.map((action) => (
               <NumericalCell key={action}>
@@ -231,7 +266,7 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
               {user.login ? (
                 userLabel({ login: user.login, name: user.name })
               ) : (
-                <Text isSubdued>{translate('analytics.governance.audit.analysis')}</Text>
+                <Text isSubdued>{translate(AUDIT_ANALYSIS)}</Text>
               )}
             </ContentCell>
             <NumericalCell>{integer(user.total)}</NumericalCell>
@@ -272,7 +307,7 @@ function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
       header={
         <TableRow>
           <ContentCell>{translate('analytics.governance.audit.date')}</ContentCell>
-          <ContentCell>{translate('analytics.governance.audit.user')}</ContentCell>
+          <ContentCell>{translate(AUDIT_USER)}</ContentCell>
           <ContentCell>{translate('analytics.governance.audit.change')}</ContentCell>
           <ContentCell>{translate('analytics.governance.issue')}</ContentCell>
           <ContentCell>{translate('analytics.quality.rule')}</ContentCell>
@@ -290,7 +325,7 @@ function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
               {change.user ? (
                 userLabel(change.user)
               ) : (
-                <Text isSubdued>{translate('analytics.governance.audit.analysis')}</Text>
+                <Text isSubdued>{translate(AUDIT_ANALYSIS)}</Text>
               )}
             </ContentCell>
             <ContentCell>

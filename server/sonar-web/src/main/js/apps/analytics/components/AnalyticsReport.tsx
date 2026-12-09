@@ -122,27 +122,12 @@ const READY_CHECKS = 3;
 const READY_TIMEOUT_MS = 120_000;
 
 /**
- * A tab, every tab one after another, or a ready-made report, over the period of the page and without controls,
- * downloaded as one PDF once everything has loaded. The page comes back when the file is saved.
+ * Ready once nothing in the report has been busy for a few checks in a row, or once it has taken too long: then it
+ * has timed out, unless it went quiet at the very last check.
  */
-export default function AnalyticsReport({
-  kind,
-  onDone,
-  organization,
-  organizationName,
-  period,
-  scan,
-}: Readonly<Props>) {
-  const root = React.useRef<HTMLDivElement>(null);
-  const [now] = React.useState(() => new Date());
+function useReadyWhenQuiet(root: React.RefObject<HTMLDivElement>) {
   const [ready, setReady] = React.useState(false);
   const [timedOut, setTimedOut] = React.useState(false);
-  const [progress, setProgress] = React.useState<{ done: number; total: number }>();
-  const [failed, setFailed] = React.useState(false);
-  const [attempt, setAttempt] = React.useState(0);
-  const periodLabel = translate('analytics.quality.period', String(period));
-  const title = titleOf(kind);
-  const filePrefix = kind === FULL_REPORT ? 'analytics-report' : `${kind}-report`;
 
   React.useEffect(() => {
     let quiet = 0;
@@ -158,7 +143,43 @@ export default function AnalyticsReport({
       }
     }, READY_CHECK_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [root]);
+
+  return { ready, timedOut };
+}
+
+/** What the banner says: preparing, how far the PDF has got, or that it failed. */
+function statusOf(failed: boolean, progress?: { done: number; total: number }) {
+  if (failed) {
+    return translate('analytics.report.failed');
+  }
+  if (progress) {
+    return translateWithParameters('analytics.report.generating', progress.done, progress.total);
+  }
+  return translate('analytics.report.preparing');
+}
+
+/**
+ * A tab, every tab one after another, or a ready-made report, over the period of the page and without controls,
+ * downloaded as one PDF once everything has loaded. The page comes back when the file is saved.
+ */
+export default function AnalyticsReport({
+  kind,
+  onDone,
+  organization,
+  organizationName,
+  period,
+  scan,
+}: Readonly<Props>) {
+  const root = React.useRef<HTMLDivElement>(null);
+  const [now] = React.useState(() => new Date());
+  const { ready, timedOut } = useReadyWhenQuiet(root);
+  const [progress, setProgress] = React.useState<{ done: number; total: number }>();
+  const [failed, setFailed] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
+  const periodLabel = translate('analytics.quality.period', String(period));
+  const title = titleOf(kind);
+  const filePrefix = kind === FULL_REPORT ? 'analytics-report' : `${kind}-report`;
 
   React.useEffect(() => {
     const cover = root.current?.querySelector<HTMLElement>('[data-report-cover]');
@@ -191,12 +212,7 @@ export default function AnalyticsReport({
     [kind, organization, period, scan],
   );
 
-  let status = translate('analytics.report.preparing');
-  if (failed) {
-    status = translate('analytics.report.failed');
-  } else if (progress) {
-    status = translateWithParameters('analytics.report.generating', progress.done, progress.total);
-  }
+  const status = statusOf(failed, progress);
 
   return (
     <>

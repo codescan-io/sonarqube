@@ -19,11 +19,11 @@
  */
 
 import styled from '@emotion/styled';
-import { Text, TextSize, Tooltip } from '@sonarsource/echoes-react';
+import { Tooltip } from '@sonarsource/echoes-react';
+import { area, curveMonotoneX, line } from 'd3-shape';
 import * as React from 'react';
 import { niceCeiling } from '../../activity';
-import { TRACK_COLOR } from './colors';
-import { Gridline, Plot, XAxis, YAxis } from './ColumnTimeline';
+import { ChartTooltip, Gridlines, Plot, PLOT_HEIGHT, XAxis, YAxis } from './axis';
 import Legend from './Legend';
 
 export interface LineSeries {
@@ -42,178 +42,106 @@ export interface LinePoint {
 
 interface Props {
   formatValue: (value: number) => string;
+  /** Top of the scale, for a bounded measure such as a percentage; otherwise rounded up from the highest value. */
+  max?: number;
   points: LinePoint[];
   series: LineSeries[];
 }
 
-const PLOT_HEIGHT = 160;
+/** How close (in buckets, as a share of all) the peak may sit to the latest point before its callout is dropped. */
+const CALLOUT_SPACING = 1 / 6;
+
+/** Where a bucket sits across the plot (in %) and where a value sits down it (in px). */
+interface Scale {
+  x: (index: number) => number;
+  y: (value: number) => number;
+}
+
+/** The main series' points worth a callout: its latest value, and its peak when it stands apart from it. */
+interface Callouts {
+  lastIndex: number;
+  lastValue?: number;
+  peakIndex: number;
+  peakValue?: number;
+  showPeak: boolean;
+}
 
 /**
- * One 2px line per series on a single axis. A vertical hairline snaps to the hovered bucket,
- * and its tooltip lists every series at that bucket.
+ * One smooth 2px line per series on a single axis, a gradient wash under the solid ones, the peak and the latest value
+ * of the main series called out. A dashed hairline snaps to the hovered bucket, and its tooltip lists every series.
  */
-export default function LineTimeline({ formatValue, points, series }: Readonly<Props>) {
+export default function LineTimeline({
+  formatValue,
+  max: fixedMax,
+  points,
+  series,
+}: Readonly<Props>) {
+  const gradientId = React.useId();
   const [hovered, setHovered] = React.useState<number>();
-  const all = points.flatMap(({ values }) =>
-    series.map(({ key }) => values[key]).filter((v): v is number => v !== undefined),
-  );
-  const max = niceCeiling(Math.max(...all, 0));
-  const x = (index: number) => ((index + 0.5) / points.length) * 100;
-  const y = (value: number) => PLOT_HEIGHT - (value / max) * PLOT_HEIGHT;
+  const max = fixedMax ?? niceCeiling(Math.max(...allValues(points, series), 0));
+  const scale = makeScale(points.length, max);
 
-  const paths = series.map(({ key }) => {
-    let d = '';
-    let drawing = false;
-    points.forEach(({ values }, index) => {
-      const value = values[key];
-      if (value === undefined) {
-        drawing = false;
-        return;
-      }
-      d += `${drawing ? 'L' : 'M'}${x(index)},${y(value)} `;
-      drawing = true;
-    });
-    return d.trim();
-  });
-
-  // A soft wash under solid lines; one closed shape per unbroken run of values.
-  const areas = series.map(({ key }) => {
-    const runs: number[][] = [];
-    points.forEach(({ values }, index) => {
-      if (values[key] === undefined) {
-        return;
-      }
-      const run = runs[runs.length - 1];
-      if (run && run[run.length - 1] === index - 1) {
-        run.push(index);
-      } else {
-        runs.push([index]);
-      }
-    });
-    return runs
-      .filter((run) => run.length > 1)
-      .map(
-        (run) =>
-          `M${x(run[0])},${PLOT_HEIGHT} ` +
-          run.map((i) => `L${x(i)},${y(points[i].values[key] as number)}`).join(' ') +
-          ` L${x(run[run.length - 1])},${PLOT_HEIGHT} Z`,
-      )
-      .join(' ');
-  });
-
-  // The latest value of the first solid series is labeled at the end of its line.
-  const labeled = series.find(({ dashed }) => !dashed);
-  const lastIndex = labeled
-    ? points.map(({ values }) => values[labeled.key] !== undefined).lastIndexOf(true)
-    : -1;
-  const lastValue = lastIndex >= 0 && labeled ? points[lastIndex].values[labeled.key] : undefined;
-
-  // A bucket with no neighbour would be an invisible zero-length line: give it a dot.
-  const isolated = (key: string, index: number) =>
-    points[index].values[key] !== undefined &&
-    points[index - 1]?.values[key] === undefined &&
-    points[index + 1]?.values[key] === undefined;
+  // The main series: the first solid one. Its peak and its latest value get a callout.
+  const main = series.find(({ dashed }) => !dashed);
+  const { lastIndex, lastValue, peakIndex, peakValue, showPeak } = findCallouts(points, main);
+  const showCallouts = hovered === undefined && main !== undefined;
 
   return (
     <div className="sw-flex sw-flex-col sw-gap-4">
       <Legend items={series.map((s) => ({ ...s, shape: s.dashed ? 'dashed-line' : 'line' }))} />
-      <div className="sw-flex sw-gap-2">
-        <YAxis aria-hidden>
-          <Text isSubdued size={TextSize.Small}>
-            {formatValue(max)}
-          </Text>
-          <Text isSubdued size={TextSize.Small}>
-            {formatValue(max / 2)}
-          </Text>
-          <Text isSubdued size={TextSize.Small}>
-            0
-          </Text>
-        </YAxis>
+      <div className="sw-flex sw-gap-3">
+        <YAxis format={formatValue} max={max} />
         <div className="sw-flex-1 sw-min-w-0">
-          <Plot onMouseLeave={() => setHovered(undefined)} style={{ gap: 0 }}>
-            <Gridline style={{ top: 0 }} />
-            <Gridline style={{ top: PLOT_HEIGHT / 2 }} />
-            <Gridline style={{ top: PLOT_HEIGHT - 1 }} />
-            <Svg aria-hidden preserveAspectRatio="none" viewBox={`0 0 100 ${PLOT_HEIGHT}`}>
-              {series.map(({ color, dashed, key }, i) =>
-                dashed || areas[i] === '' ? null : (
-                  <path d={areas[i]} fill={color} key={`area-${key}`} opacity={0.1} stroke="none" />
-                ),
-              )}
-              {series.map(({ color, dashed, key }, i) => (
-                <path
-                  d={paths[i]}
-                  fill="none"
-                  key={key}
-                  stroke={color}
-                  strokeDasharray={dashed ? '6 4' : undefined}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-            </Svg>
-            {hovered !== undefined && <Crosshair style={{ left: `${x(hovered)}%` }} />}
-            {labeled && lastValue !== undefined && hovered === undefined && (
-              <>
-                <Dot
-                  style={{
-                    backgroundColor: labeled.color,
-                    left: `${x(lastIndex)}%`,
-                    top: y(lastValue),
-                  }}
-                />
-                <EndLabel
-                  aria-hidden
-                  style={{
-                    left: `${x(lastIndex)}%`,
-                    top: y(lastValue),
-                    transform: `translate(${x(lastIndex) > 80 ? '-100%' : '-50%'}, -150%)`,
-                  }}
-                >
-                  {formatValue(lastValue)}
-                </EndLabel>
-              </>
+          <Plot onMouseLeave={() => setHovered(undefined)}>
+            <Gridlines max={max} />
+            <Lines gradientId={gradientId} points={points} scale={scale} series={series} />
+            {hovered !== undefined && <Crosshair style={{ left: `${scale.x(hovered)}%` }} />}
+            {showCallouts && showPeak && peakValue !== undefined && (
+              <ValueCallout
+                color={main.color}
+                formatValue={formatValue}
+                index={peakIndex}
+                key="peak"
+                scale={scale}
+                value={peakValue}
+              />
+            )}
+            {showCallouts && lastValue !== undefined && (
+              <ValueCallout
+                color={main.color}
+                formatValue={formatValue}
+                index={lastIndex}
+                key="last"
+                scale={scale}
+                value={lastValue}
+              />
             )}
             {series.flatMap(({ color, key }) =>
-              points.map((point, index) => {
-                const value = point.values[key];
-                if (value === undefined || (hovered !== index && !isolated(key, index))) {
-                  return null;
-                }
-                return (
+              points.map((point, index) =>
+                showsDot(points, key, index, hovered) ? (
                   <Dot
                     key={`${key}-${point.key}`}
-                    style={{ backgroundColor: color, left: `${x(index)}%`, top: y(value) }}
+                    style={{
+                      backgroundColor: color,
+                      left: `${scale.x(index)}%`,
+                      top: scale.y(point.values[key] as number),
+                    }}
                   />
-                );
-              }),
+                ) : null,
+              ),
             )}
             {points.map((point, index) => (
               <Tooltip
                 content={
-                  <span className="sw-flex sw-flex-col">
-                    <span>{point.label}</span>
-                    {series.map(({ key, label }) => {
-                      const value = point.values[key];
-                      return (
-                        <span key={key}>
-                          <strong>{value === undefined ? '-' : formatValue(value)}</strong> {label}
-                        </span>
-                      );
-                    })}
-                  </span>
+                  <ChartTooltip
+                    rows={tooltipRows(point, series, formatValue)}
+                    title={point.label}
+                  />
                 }
                 key={point.key}
               >
                 <HitSlot
-                  aria-label={`${point.label}: ${series
-                    .map(({ key, label }) => {
-                      const value = point.values[key];
-                      return `${label} ${value === undefined ? '-' : formatValue(value)}`;
-                    })
-                    .join(', ')}`}
+                  aria-label={pointLabel(point, series, formatValue)}
                   onBlur={() => setHovered(undefined)}
                   onFocus={() => setHovered(index)}
                   onMouseEnter={() => setHovered(index)}
@@ -227,6 +155,199 @@ export default function LineTimeline({ formatValue, points, series }: Readonly<P
       </div>
     </div>
   );
+}
+
+/** The gradient wash under each solid series, and every series' line, drawn on top. */
+function Lines({
+  gradientId,
+  points,
+  scale,
+  series,
+}: Readonly<{ gradientId: string; points: LinePoint[]; scale: Scale; series: LineSeries[] }>) {
+  return (
+    <Svg aria-hidden preserveAspectRatio="none" viewBox={`0 0 100 ${PLOT_HEIGHT}`}>
+      <defs>
+        {series.map(({ color, key }, i) => (
+          <linearGradient id={`${gradientId}-${i}`} key={key} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" style={{ stopColor: color, stopOpacity: 0.28 }} />
+            <stop offset="100%" style={{ stopColor: color, stopOpacity: 0 }} />
+          </linearGradient>
+        ))}
+      </defs>
+      {series.map(({ dashed, key }, i) =>
+        dashed ? null : (
+          <path
+            d={areaPath(points, key, scale)}
+            fill={`url(#${gradientId}-${i})`}
+            key={`area-${key}`}
+          />
+        ),
+      )}
+      {series.map(({ color, dashed, key }) => (
+        <path
+          d={linePath(points, key, scale)}
+          fill="none"
+          key={key}
+          stroke={color}
+          strokeDasharray={dashed ? '6 4' : undefined}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={dashed ? 2 : 2.5}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+    </Svg>
+  );
+}
+
+/** A called-out point of the main series: a dot, and its value in a bubble above it. */
+function ValueCallout({
+  color,
+  formatValue,
+  index,
+  scale,
+  value,
+}: Readonly<{
+  color: string;
+  formatValue: (value: number) => string;
+  index: number;
+  scale: Scale;
+  value: number;
+}>) {
+  const left = scale.x(index);
+  const top = scale.y(value);
+  return (
+    <>
+      <Dot className="sw-z-normal" style={{ backgroundColor: color, left: `${left}%`, top }} />
+      <Callout
+        aria-hidden
+        style={{
+          left: `${left}%`,
+          top,
+          transform: `translate(${tooltipShift(left)}, calc(-100% - 12px))`,
+        }}
+      >
+        {formatValue(value)}
+      </Callout>
+    </>
+  );
+}
+
+/** Every value of every series, to scale the axis on. */
+function allValues(points: LinePoint[], series: LineSeries[]) {
+  return points.flatMap(({ values }) =>
+    series.map(({ key }) => values[key]).filter((v): v is number => v !== undefined),
+  );
+}
+
+/** Buckets are spread evenly across the plot, each in the middle of its slot; values go up from the bottom. */
+function makeScale(count: number, max: number): Scale {
+  return {
+    x: (index: number) => ((index + 0.5) / count) * 100,
+    y: (value: number) => PLOT_HEIGHT - (value / max) * PLOT_HEIGHT,
+  };
+}
+
+/**
+ * The line of one series, broken where a bucket has no value. Monotone curves never overshoot a bucket's value, so a
+ * smooth line still reads true.
+ */
+function linePath(points: LinePoint[], key: string, { x, y }: Scale) {
+  return (
+    line<LinePoint>()
+      .defined(({ values }) => values[key] !== undefined)
+      .x((_, i) => x(i))
+      .y(({ values }) => y(values[key] as number))
+      .curve(curveMonotoneX)(points) ?? ''
+  );
+}
+
+/** The area under the line of one series, broken where a bucket has no value. */
+function areaPath(points: LinePoint[], key: string, { x, y }: Scale) {
+  return (
+    area<LinePoint>()
+      .defined(({ values }) => values[key] !== undefined)
+      .x((_, i) => x(i))
+      .y0(PLOT_HEIGHT)
+      .y1(({ values }) => y(values[key] as number))
+      .curve(curveMonotoneX)(points) ?? ''
+  );
+}
+
+/** The latest value and the peak of the main series, and whether the peak is far enough from it to be called out. */
+function findCallouts(points: LinePoint[], main: LineSeries | undefined): Callouts {
+  const mainValues = main ? points.map(({ values }) => values[main.key]) : [];
+  const lastIndex = mainValues.map((v) => v !== undefined).lastIndexOf(true);
+  const lastValue = lastIndex >= 0 ? mainValues[lastIndex] : undefined;
+  const peakIndex = mainValues.reduce<number>(
+    (best, value, i) =>
+      value !== undefined && (best < 0 || value > (mainValues[best] as number)) ? i : best,
+    -1,
+  );
+  const peakValue = mainValues[peakIndex];
+  const showPeak =
+    peakIndex >= 0 &&
+    Math.abs(peakIndex - lastIndex) > Math.max(1, points.length * CALLOUT_SPACING) &&
+    (peakValue as number) > (lastValue ?? 0);
+  return { lastIndex, lastValue, peakIndex, peakValue, showPeak };
+}
+
+/** A bucket with no neighbour would be an invisible zero-length line: it gets a dot. */
+function isIsolated(points: LinePoint[], key: string, index: number) {
+  return (
+    points[index].values[key] !== undefined &&
+    points[index - 1]?.values[key] === undefined &&
+    points[index + 1]?.values[key] === undefined
+  );
+}
+
+/** A series gets a dot on the hovered bucket, and on any isolated one. */
+function showsDot(points: LinePoint[], key: string, index: number, hovered?: number) {
+  return (
+    points[index].values[key] !== undefined && (hovered === index || isIsolated(points, key, index))
+  );
+}
+
+/** Keeps a callout inside the plot: right-aligned near the right edge, left-aligned near the left one. */
+function tooltipShift(left: number) {
+  if (left > 85) {
+    return '-100%';
+  }
+  if (left < 15) {
+    return '0';
+  }
+  return '-50%';
+}
+
+/** A missing value reads as a dash. */
+function formatOrDash(value: number | undefined, formatValue: (value: number) => string) {
+  return value === undefined ? '-' : formatValue(value);
+}
+
+/** One tooltip row per series, for a bucket. */
+function tooltipRows(
+  point: LinePoint,
+  series: LineSeries[],
+  formatValue: (value: number) => string,
+) {
+  return series.map(({ color, dashed, key, label }) => ({
+    color,
+    dashed,
+    key,
+    label,
+    value: formatOrDash(point.values[key], formatValue),
+  }));
+}
+
+/** What a screen reader announces for a bucket: its label, then each series and its value. */
+function pointLabel(
+  point: LinePoint,
+  series: LineSeries[],
+  formatValue: (value: number) => string,
+) {
+  return `${point.label}: ${series
+    .map(({ key, label }) => `${label} ${formatOrDash(point.values[key], formatValue)}`)
+    .join(', ')}`;
 }
 
 const Svg = styled.svg`
@@ -244,14 +365,19 @@ const HitSlot = styled.span`
   min-width: 0;
   height: 100%;
   outline: none;
+
+  &:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--echoes-color-focus-default);
+    border-radius: 4px;
+  }
 `;
 
 const Crosshair = styled.span`
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 1px;
-  background-color: ${TRACK_COLOR};
+  width: 0;
+  border-left: 1px dashed var(--echoes-color-border-bold);
   pointer-events: none;
 `;
 
@@ -262,14 +388,17 @@ const Dot = styled.span`
   margin: -6px 0 0 -6px;
   border: 2px solid var(--echoes-color-background-default);
   border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
   pointer-events: none;
 `;
 
-const EndLabel = styled.span`
+/** The value bubble over a called-out point, with a small pointer down to it. */
+const Callout = styled.span`
   position: absolute;
-  padding: 0 4px;
-  border-radius: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
   background-color: var(--echoes-color-background-default);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
   color: var(--echoes-color-text-bold);
   font-size: 0.75rem;
   font-weight: 600;

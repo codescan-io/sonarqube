@@ -18,10 +18,11 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { TRACK_COLOR } from './colors';
+import { area, curveMonotoneX, line } from 'd3-shape';
+import * as React from 'react';
 
 interface Props {
-  /** The accent for the latest point; the line itself stays in the de-emphasis hue. */
+  /** The tile's accent: the line, its wash and the latest point. */
   color: string;
   height?: number;
   /** Missing values break the line. */
@@ -30,10 +31,11 @@ interface Props {
 }
 
 /**
- * A word-sized trend for a stat tile: a 2px line in the de-emphasis hue, a soft wash under it, and the latest value
- * marked in the tile's accent. Decorative: the tile states the value and its change in text.
+ * A word-sized trend for a stat tile: a smooth line in the tile's accent over a fading wash, the latest value marked.
+ * Decorative: the tile states the value and its change in text.
  */
-export default function Sparkline({ color, height = 32, values, width = 96 }: Readonly<Props>) {
+export default function Sparkline({ color, height = 36, values, width = 96 }: Readonly<Props>) {
+  const gradientId = React.useId();
   const defined = values.filter((v): v is number => v !== undefined);
   if (defined.length < 2) {
     return null;
@@ -44,20 +46,22 @@ export default function Sparkline({ color, height = 32, values, width = 96 }: Re
   const pad = 4;
   const x = (i: number) => pad + (i / (values.length - 1)) * (width - 2 * pad);
   const y = (v: number) => height - pad - ((v - min) / span) * (height - 2 * pad);
+  const isDefined = (v: number | undefined) => v !== undefined;
 
-  let line = '';
-  let drawing = false;
-  values.forEach((value, i) => {
-    if (value === undefined) {
-      drawing = false;
-      return;
-    }
-    line += `${drawing ? 'L' : 'M'}${x(i).toFixed(1)},${y(value).toFixed(1)} `;
-    drawing = true;
-  });
-  const lastIndex = values.map((v) => v !== undefined).lastIndexOf(true);
-  const firstIndex = values.findIndex((v) => v !== undefined);
-  const area = `${line}L${x(lastIndex).toFixed(1)},${height - pad} L${x(firstIndex).toFixed(1)},${height - pad} Z`;
+  const linePath =
+    line<number | undefined>()
+      .defined(isDefined)
+      .x((_, i) => x(i))
+      .y((v) => y(v as number))
+      .curve(curveMonotoneX)(values) ?? '';
+  const areaPath =
+    area<number | undefined>()
+      .defined(isDefined)
+      .x((_, i) => x(i))
+      .y0(height)
+      .y1((v) => y(v as number))
+      .curve(curveMonotoneX)(values) ?? '';
+  const lastIndex = values.map(isDefined).lastIndexOf(true);
   const last = values[lastIndex] as number;
 
   return (
@@ -69,22 +73,20 @@ export default function Sparkline({ color, height = 32, values, width = 96 }: Re
       viewBox={`0 0 ${width} ${height}`}
       width={width}
     >
-      <path d={area} fill={color} opacity={0.1} />
+      <defs>
+        <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" style={{ stopColor: color, stopOpacity: 0.3 }} />
+          <stop offset="100%" style={{ stopColor: color, stopOpacity: 0 }} />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#${gradientId})`} />
       <path
-        d={line.trim()}
+        d={linePath}
         fill="none"
-        stroke="var(--echoes-color-border-bold)"
+        stroke={color}
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeWidth={2}
-      />
-      <line
-        stroke={TRACK_COLOR}
-        strokeWidth={1}
-        x1={pad}
-        x2={width - pad}
-        y1={height - pad}
-        y2={height - pad}
       />
       <circle
         cx={x(lastIndex)}

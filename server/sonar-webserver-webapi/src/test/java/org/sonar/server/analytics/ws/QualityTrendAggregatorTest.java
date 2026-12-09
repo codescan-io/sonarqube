@@ -103,6 +103,35 @@ class QualityTrendAggregatorTest {
       point.remediationEffortMinutes());
   }
 
+  @Test
+  void counts_security_issues_by_severity_and_the_projects_without_blocker_or_high_ones() {
+    underTest.add(security("p1", "2026-10-01", "{\"total\":3,\"HIGH\":1,\"LOW\":2}"));
+    underTest.add(security("p2", "2026-10-01", "{\"total\":4,\"BLOCKER\":0,\"HIGH\":0,\"MEDIUM\":4,\"LOW\":0,\"INFO\":0}"));
+    // a project whose analyses predate the breakdown is left out of both
+    underTest.add(number("p3", "2026-10-01", "violations", 9));
+    underTest.add(security("p1", "2026-10-13", "{\"total\":2,\"HIGH\":0,\"LOW\":2}"));
+
+    Point first = underTest.points().get(0);
+    Point last = underTest.points().get(2);
+    assertThat(first.securityBySeverity()).containsExactly(0L, 1L, 4L, 2L, 0L);
+    assertThat(first.securityProjects()).isEqualTo(2);
+    assertThat(first.secureProjects()).isEqualTo(1);
+    assertThat(last.securityBySeverity()).containsExactly(0L, 0L, 4L, 2L, 0L);
+    assertThat(last.secureProjects()).isEqualTo(2);
+  }
+
+  @Test
+  void a_security_breakdown_that_cannot_be_read_is_ignored() {
+    assertThat(QualityTrendAggregator.parseSecurityIssues(null)).isNull();
+    assertThat(QualityTrendAggregator.parseSecurityIssues("not json")).isNull();
+    assertThat(QualityTrendAggregator.parseSecurityIssues("[1,2]")).isNull();
+    assertThat(QualityTrendAggregator.parseSecurityIssues("{\"BLOCKER\":2}")).containsExactly(2L, 0L, 0L, 0L, 0L);
+  }
+
+  private static MainBranchMeasureHistoryDto security(String project, String day, String json) {
+    return new MainBranchMeasureHistoryDto().setProjectUuid(project).setAnalysisDate(at(day)).setMetricKey("security_issues").setTextValue(json);
+  }
+
   private static MainBranchMeasureHistoryDto gate(String project, String day, String status) {
     return new MainBranchMeasureHistoryDto().setProjectUuid(project).setAnalysisDate(at(day)).setMetricKey("alert_status").setTextValue(status);
   }

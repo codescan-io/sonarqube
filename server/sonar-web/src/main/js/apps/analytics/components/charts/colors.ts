@@ -57,6 +57,15 @@ export const SEVERITY_COLORS: Record<string, string> = {
   INFO: 'var(--echoes-color-icon-disabled)',
 };
 
+/** Security impact severities, most severe first, in the same colours as the legacy severities they replace. */
+export const SECURITY_SEVERITY_COLORS: Record<string, string> = {
+  BLOCKER: SEVERITY_COLORS.BLOCKER,
+  HIGH: SEVERITY_COLORS.CRITICAL,
+  MEDIUM: SEVERITY_COLORS.MAJOR,
+  LOW: SEVERITY_COLORS.MINOR,
+  INFO: SEVERITY_COLORS.INFO,
+};
+
 // Magnitude-only bars (one series) use the product accent, so they never read as an issue type.
 export const MAGNITUDE_COLOR = 'var(--echoes-color-background-accent-default)';
 

@@ -62,6 +62,7 @@ import {
   formatDuration,
 } from '../activity';
 import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
+import { reachableTotal } from './Pagination';
 
 interface Props {
   drilldown: Drilldown;
@@ -72,10 +73,56 @@ interface Props {
 
 const PAGE_SIZE = 20;
 const NO_VALUE = '-';
+const PROJECT_HEADER = 'analytics.table.project';
 
 type Page =
   | { kind: 'tasks'; paging: AnalyticsPaging; rows: AnalyticsTask[] }
   | { kind: 'projects'; paging: AnalyticsPaging; rows: AnalyticsProjectActivity[] };
+
+/** One page of the tasks or projects behind a tile. */
+function fetchDrilldownPage({
+  analyzed,
+  drilldown,
+  organization,
+  p,
+  period,
+}: {
+  analyzed: boolean;
+  drilldown: Drilldown;
+  organization: string;
+  p: number;
+  period: Props['period'];
+}): Promise<Page> {
+  const paging = { organization, p, ps: PAGE_SIZE };
+  if (drilldown === Drilldown.Projects) {
+    return getOrganizationProjectActivity({ ...paging, ...period, analyzed }).then((r) => ({
+      kind: 'projects',
+      paging: r.paging,
+      rows: r.projects,
+    }));
+  }
+  const tasks =
+    drilldown === Drilldown.Queued
+      ? getOrganizationQueuedTasks(paging)
+      : getOrganizationTasks({ ...paging, ...period, ...DRILLDOWN_TASK_QUERIES[drilldown] });
+  return tasks.then((r) => ({ kind: 'tasks', paging: r.paging, rows: r.tasks }));
+}
+
+/** The pages loaded so far followed by the next one; nothing while none is loaded. */
+function appendPage(current: Page | undefined, next: Page) {
+  return (
+    current &&
+    ({
+      ...next,
+      rows: [...current.rows, ...next.rows],
+    } as Page)
+  );
+}
+
+/** The key of the description: projects not analyzed have their own. */
+function descriptionKey(drilldown: Drilldown, analyzed: boolean) {
+  return drilldown === Drilldown.Projects && !analyzed ? 'not_analyzed' : drilldown;
+}
 
 /**
  * The tasks or projects behind a headline tile, loaded a page at a time.
@@ -88,28 +135,17 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
   // Which load failed decides what a retry does: start over, or fetch the next page again.
   const [failed, setFailed] = React.useState<'first' | 'more'>();
   const [attempt, retryFirst] = useRetry();
+  // Counts the first-page loads: a next page asked for before the latest one belongs to another list, and is dropped.
+  const listLoads = React.useRef(0);
 
   const fetchPage = React.useCallback(
-    (p: number): Promise<Page> => {
-      const paging = { organization, p, ps: PAGE_SIZE };
-      if (drilldown === Drilldown.Projects) {
-        return getOrganizationProjectActivity({ ...paging, ...period, analyzed }).then((r) => ({
-          kind: 'projects',
-          paging: r.paging,
-          rows: r.projects,
-        }));
-      }
-      const tasks =
-        drilldown === Drilldown.Queued
-          ? getOrganizationQueuedTasks(paging)
-          : getOrganizationTasks({ ...paging, ...period, ...DRILLDOWN_TASK_QUERIES[drilldown] });
-      return tasks.then((r) => ({ kind: 'tasks', paging: r.paging, rows: r.tasks }));
-    },
+    (p: number) => fetchDrilldownPage({ analyzed, drilldown, organization, p, period }),
     [analyzed, drilldown, organization, period],
   );
 
   React.useEffect(() => {
     let active = true;
+    listLoads.current += 1;
     setLoading(true);
     setFailed(undefined);
     fetchPage(1).then(
@@ -135,23 +171,21 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
     if (!page) {
       return;
     }
+    const list = listLoads.current;
     setLoading(true);
     setFailed(undefined);
     fetchPage(page.paging.pageIndex + 1).then(
       (next) => {
-        setPage(
-          (current) =>
-            current &&
-            ({
-              ...next,
-              rows: [...current.rows, ...next.rows],
-            } as Page),
-        );
-        setLoading(false);
+        if (list === listLoads.current) {
+          setPage((current) => appendPage(current, next));
+          setLoading(false);
+        }
       },
       () => {
-        setFailed('more');
-        setLoading(false);
+        if (list === listLoads.current) {
+          setFailed('more');
+          setLoading(false);
+        }
       },
     );
   };
@@ -166,7 +200,7 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
           <Text as="p" className="sw-mt-1" isSubdued>
             {translate(
               'analytics.activity.drilldown',
-              drilldown === Drilldown.Projects && !analyzed ? 'not_analyzed' : drilldown,
+              descriptionKey(drilldown, analyzed),
               'description',
             )}
           </Text>
@@ -200,40 +234,73 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
         />
       )}
 
-      {page === undefined ? (
-        !failed && (
-          <DashboardSkeleton>
-            <SkeletonBlock style={{ height: 240 }} />
-          </DashboardSkeleton>
-        )
-      ) : (
-        <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
-          {page.rows.length === 0 && (
-            <Text as="p" isSubdued>
-              {translate('no_results')}
-            </Text>
-          )}
-          {page.rows.length > 0 && page.kind === 'tasks' && (
-            <TaskTable showErrors={drilldown === Drilldown.Failures} tasks={page.rows} />
-          )}
-          {page.rows.length > 0 && page.kind === 'projects' && (
-            <ProjectTable analyzed={analyzed} projects={page.rows} />
-          )}
-          {page.rows.length > 0 && (
-            <div className="sw-flex sw-items-center sw-justify-center sw-gap-4 sw-mt-4">
-              <Text isSubdued>
-                {translateWithParameters('x_of_y_shown', page.rows.length, page.paging.total)}
-              </Text>
-              {page.rows.length < page.paging.total && (
-                <Button isDisabled={loading} onClick={loadMore}>
-                  {translate('analytics.table.show_more')}
-                </Button>
-              )}
-            </div>
+      <DrilldownContent
+        analyzed={analyzed}
+        drilldown={drilldown}
+        failed={failed !== undefined}
+        loading={loading}
+        onLoadMore={loadMore}
+        page={page}
+      />
+    </Card>
+  );
+}
+
+/** The loaded rows with their "show more" button, or a skeleton until the first page loads. */
+function DrilldownContent({
+  analyzed,
+  drilldown,
+  failed,
+  loading,
+  onLoadMore,
+  page,
+}: Readonly<{
+  analyzed: boolean;
+  drilldown: Drilldown;
+  failed: boolean;
+  loading: boolean;
+  onLoadMore: () => void;
+  page?: Page;
+}>) {
+  if (page === undefined) {
+    return failed ? null : (
+      <DashboardSkeleton>
+        <SkeletonBlock style={{ height: 240 }} />
+      </DashboardSkeleton>
+    );
+  }
+  const hasRows = page.rows.length > 0;
+  return (
+    <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
+      {!hasRows && (
+        <Text as="p" isSubdued>
+          {translate('no_results')}
+        </Text>
+      )}
+      {hasRows && page.kind === 'tasks' && (
+        <TaskTable showErrors={drilldown === Drilldown.Failures} tasks={page.rows} />
+      )}
+      {hasRows && page.kind === 'projects' && (
+        <ProjectTable analyzed={analyzed} projects={page.rows} />
+      )}
+      {hasRows && (
+        <div className="sw-flex sw-items-center sw-justify-center sw-gap-4 sw-mt-4">
+          <Text isSubdued>
+            {translateWithParameters('x_of_y_shown', page.rows.length, page.paging.total)}
+            {reachableTotal(page.paging.total) < page.paging.total &&
+              ` · ${translateWithParameters(
+                'analytics.pagination.limited',
+                formatMeasure(reachableTotal(page.paging.total), MetricType.Integer),
+              )}`}
+          </Text>
+          {page.rows.length < reachableTotal(page.paging.total) && (
+            <Button isDisabled={loading} onClick={onLoadMore}>
+              {translate('analytics.table.show_more')}
+            </Button>
           )}
         </div>
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -245,6 +312,13 @@ function projectLink(task: AnalyticsTask) {
     return getPullRequestUrl(task.projectKey, task.branch);
   }
   return getProjectUrl(task.projectKey);
+}
+
+/** What a task analyzed: the main branch, or the branch or pull request it names. */
+function targetLabel(task: AnalyticsTask) {
+  return task.target === 'MAIN' || !task.branch
+    ? translate('analytics.activity.target', task.target)
+    : `${translate('analytics.activity.target', task.target)}: ${task.branch}`;
 }
 
 const TASK_COLUMNS = ['36%', '14%', '18%', '11%', '11%', '10%'];
@@ -259,7 +333,7 @@ function TaskTable({
       columnWidths={TASK_COLUMNS}
       header={
         <TableRow>
-          <ContentCell>{translate('analytics.table.project')}</ContentCell>
+          <ContentCell>{translate(PROJECT_HEADER)}</ContentCell>
           <ContentCell>{translate('analytics.activity.drilldown.status')}</ContentCell>
           <ContentCell>{translate('analytics.activity.drilldown.submitted')}</ContentCell>
           <NumericalCell>{translate('analytics.activity.drilldown.analysis_time')}</NumericalCell>
@@ -276,9 +350,7 @@ function TaskTable({
             <span className="sw-flex sw-flex-col sw-min-w-0">
               <Link to={projectLink(task)}>{task.projectName ?? task.projectKey}</Link>
               <Text isSubdued size={TextSize.Small}>
-                {task.target === 'MAIN' || !task.branch
-                  ? translate('analytics.activity.target', task.target)
-                  : `${translate('analytics.activity.target', task.target)}: ${task.branch}`}
+                {targetLabel(task)}
               </Text>
               {showErrors && task.errorMessage && (
                 <span className="sw-truncate" title={task.errorMessage}>
@@ -337,7 +409,7 @@ function ProjectTable({
         columnWidths={NOT_ANALYZED_COLUMNS}
         header={
           <TableRow>
-            <ContentCell>{translate('analytics.table.project')}</ContentCell>
+            <ContentCell>{translate(PROJECT_HEADER)}</ContentCell>
             <NumericalCell>{translate('analytics.table.last_analysis')}</NumericalCell>
           </TableRow>
         }
@@ -358,7 +430,7 @@ function ProjectTable({
       columnWidths={ANALYZED_COLUMNS}
       header={
         <TableRow>
-          <ContentCell>{translate('analytics.table.project')}</ContentCell>
+          <ContentCell>{translate(PROJECT_HEADER)}</ContentCell>
           <NumericalCell>{translate('analytics.activity.analyses')}</NumericalCell>
           <NumericalCell>{translate('background_task.status.FAILED')}</NumericalCell>
           <NumericalCell>{translate('analytics.activity.drilldown.avg_time')}</NumericalCell>
