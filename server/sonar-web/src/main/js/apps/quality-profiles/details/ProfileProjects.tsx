@@ -19,6 +19,7 @@
  */
 
 import { Button, Link, Spinner } from '@sonarsource/echoes-react';
+import { isEqual } from 'lodash';
 import * as React from 'react';
 import { Badge, ContentCell, InputSearch, SubTitle, Table, TableRow } from '~design-system';
 import { getProfileProjects } from '../../../api/quality-profiles';
@@ -80,17 +81,22 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
 
   stopLoading = () => {
     if (this.mounted) {
-      this.setState({ loading: false });
+      this.setState({ loading: false, loadingMore: false });
     }
   };
 
+  // A reply for an older profile or search text can arrive after the latest one.
+  // Every change of these parameters calls loadProjects, which owns the loading flags from then on.
+  isCurrentSearch(searchParams: ReturnType<ProfileProjects['getSearchParams']>) {
+    return this.mounted && isEqual(searchParams, this.getSearchParams());
+  }
+
   loadProjects() {
-    this.setState({ loading: true });
-    const { query } = this.state;
-    const data = { ...this.getSearchParams(), p: 1 };
+    this.setState({ loading: true, loadingMore: false });
+    const searchParams = this.getSearchParams();
+    const data = { ...searchParams, p: 1 };
     getProfileProjects(data).then(({ paging, results }) => {
-      // A reply for an older search text can arrive after the latest one.
-      if (this.mounted && query === this.state.query) {
+      if (this.isCurrentSearch(searchParams)) {
         this.setState({
           projects: results,
           total: paging.total,
@@ -103,10 +109,10 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
 
   loadMore = () => {
     this.setState({ loadingMore: true });
-    const { query } = this.state;
-    const data = { ...this.getSearchParams(), p: this.state.page + 1 };
+    const searchParams = this.getSearchParams();
+    const data = { ...searchParams, p: this.state.page + 1 };
     getProfileProjects(data).then(({ paging, results }) => {
-      if (this.mounted && query === this.state.query) {
+      if (this.isCurrentSearch(searchParams)) {
         this.setState((state) => ({
           projects: [...state.projects, ...results],
           total: paging.total,
