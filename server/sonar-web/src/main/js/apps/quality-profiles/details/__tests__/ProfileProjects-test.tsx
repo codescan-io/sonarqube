@@ -131,6 +131,79 @@ it('should ignore the reply to an older search text', async () => {
   expect(screen.queryByRole('link', { name: 'Project Three' })).not.toBeInTheDocument();
 });
 
+it('should ignore the reply to the previous profile', async () => {
+  let replyToPreviousProfile: (
+    value: Awaited<ReturnType<typeof getProfileProjects>>,
+  ) => void = () => {};
+  jest
+    .mocked(getProfileProjects)
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        replyToPreviousProfile = resolve;
+      }),
+    )
+    .mockResolvedValueOnce({
+      more: false,
+      paging: { pageIndex: 1, pageSize: 100, total: 1 },
+      results: [{ key: 'project-2', name: 'Project Two', selected: true }],
+    });
+  const { rerender } = renderComponent(
+    <ProfileProjects
+      organization="org-1"
+      profile={mockQualityProfile({ key: 'profile-1', isDefault: true })}
+    />,
+  );
+  rerender(
+    <ProfileProjects
+      organization="org-1"
+      profile={mockQualityProfile({ key: 'profile-2', isDefault: false })}
+    />,
+  );
+  expect(await screen.findByRole('link', { name: 'Project Two' })).toBeInTheDocument();
+
+  replyToPreviousProfile({
+    more: false,
+    paging: { pageIndex: 1, pageSize: 100, total: 1 },
+    results: [{ key: 'project-1', name: 'Project One', selected: true }],
+  });
+
+  expect(await screen.findByRole('link', { name: 'Project Two' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Project One' })).not.toBeInTheDocument();
+});
+
+it('should still show more after searching while more projects were loading', async () => {
+  const user = userEvent.setup();
+  jest.mocked(getProfileProjects).mockResolvedValue({
+    more: true,
+    paging: { pageIndex: 1, pageSize: 1, total: 2 },
+    results: [{ key: 'project-1', name: 'Project One', selected: true }],
+  });
+  renderProfileProjects({ isDefault: true });
+  const showMore = await screen.findByRole('button', { name: 'show_more' });
+
+  let replyToOlderPage: (value: Awaited<ReturnType<typeof getProfileProjects>>) => void = () => {};
+  jest.mocked(getProfileProjects).mockReturnValueOnce(
+    new Promise((resolve) => {
+      replyToOlderPage = resolve;
+    }),
+  );
+  await user.click(showMore);
+  await user.type(screen.getByRole('searchbox'), 'project');
+  await waitFor(() =>
+    expect(getProfileProjects).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'project' })),
+  );
+  expect(await screen.findByRole('link', { name: 'Project One' })).toBeInTheDocument();
+
+  replyToOlderPage({
+    more: false,
+    paging: { pageIndex: 2, pageSize: 1, total: 2 },
+    results: [{ key: 'project-3', name: 'Project Three', selected: true }],
+  });
+
+  expect(await screen.findByRole('button', { name: 'show_more' })).toBeEnabled();
+  expect(screen.queryByRole('link', { name: 'Project Three' })).not.toBeInTheDocument();
+});
+
 it('should not search with fewer than 2 characters, like the projects page', async () => {
   const user = userEvent.setup();
   renderProfileProjects({ isDefault: true });
