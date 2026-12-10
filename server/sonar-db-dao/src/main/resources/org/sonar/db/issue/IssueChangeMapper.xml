@@ -375,7 +375,9 @@
             (c.change_type = 'diff' and (c.change_data like '%resolution=%' or c.change_data like '%status=%'))
           </when>
           <when test="category == 'SEVERITY'">
-            (c.change_type = 'diff' and c.change_data like '%severity=%')
+            <!-- the severity, or the severity of a software quality impact: LIKE tells case apart, so 'severity=' alone
+                 does not match 'impactSeverity=' -->
+            (c.change_type = 'diff' and (c.change_data like '%severity=%' or c.change_data like '%impactSeverity=%'))
           </when>
           <when test="category == 'COMMENT'">
             c.change_type = 'comment'
@@ -428,6 +430,7 @@
       and c.created_at &gt;= #{minCreatedAt,jdbcType=BIGINT}
       and coalesce(c.issue_change_creation_date, c.created_at) &gt; #{fromDate,jdbcType=BIGINT}
       and coalesce(c.issue_change_creation_date, c.created_at) &lt;= #{toDate,jdbcType=BIGINT}
+      <!-- the issue severity only: changes are counted by the severity they end with, which an impact severity is not -->
       and (c.change_data like '%resolution=%' or c.change_data like '%severity=%')
     order by coalesce(c.issue_change_creation_date, c.created_at), c.uuid
   </select>

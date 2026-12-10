@@ -82,9 +82,6 @@ class QualityTrendAggregator implements ResultHandler<MainBranchMeasureHistoryDt
       ACCEPTED_ISSUES_KEY, FALSE_POSITIVE_ISSUES_KEY, SECURITY_ISSUES_KEY),
     SEVERITY_METRIC_KEYS, TYPE_METRIC_KEYS).flatMap(List::stream).distinct().toList();
 
-  /** How far before the period analyses are read, so projects analyzed rarely still have a state at its start. */
-  static final long LOOKBACK_MS = 365L * 24 * 60 * 60 * 1000;
-
   private final List<Long> bucketEnds;
   private final List<Point> points = new ArrayList<>();
   private final Map<String, ProjectState> states = new HashMap<>();

@@ -151,7 +151,7 @@ public class IssueAuditAction implements AnalyticsWsAction {
         AnalyticsJson.writePaging(json, pagination, summary.total());
         json.name("changes").beginArray();
         for (IssueAuditChangeDto change : changes) {
-          writeChange(json, change, users);
+          writeChange(json, change, users, categories);
         }
         json.endArray();
         writeUsers(json, activities, users);
@@ -180,7 +180,7 @@ public class IssueAuditAction implements AnalyticsWsAction {
     dbClient.issueChangeDao().scrollAuditChangesForOrganization(dbSession, query, context -> {
       total[0]++;
       IssueAuditChangeDto change = context.getResultObject();
-      Classified classified = AuditActionClassifier.classify(change.getChangeType(), change.getChangeData());
+      Classified classified = AuditActionClassifier.classify(change.getChangeType(), change.getChangeData(), query.getCategories());
       activities.computeIfAbsent(change.getUserUuid() == null ? "" : change.getUserUuid(), k -> new UserActivity()).add(classified.action());
     });
     return new Summary(total[0], Map.copyOf(activities));
@@ -189,8 +189,8 @@ public class IssueAuditAction implements AnalyticsWsAction {
   private record Summary(int total, Map<String, UserActivity> activities) {
   }
 
-  private static void writeChange(JsonWriter json, IssueAuditChangeDto change, Map<String, UserDto> users) {
-    Classified classified = AuditActionClassifier.classify(change.getChangeType(), change.getChangeData());
+  private static void writeChange(JsonWriter json, IssueAuditChangeDto change, Map<String, UserDto> users, List<String> categories) {
+    Classified classified = AuditActionClassifier.classify(change.getChangeType(), change.getChangeData(), categories);
     json.beginObject()
       .prop("id", change.getUuid())
       .prop("date", formatDateTime(change.getChangedAt()));

@@ -135,6 +135,24 @@ class QualityTrendActionIT {
   }
 
   @Test
+  void a_project_not_analyzed_for_years_still_counts() {
+    ProjectData stale = testing.insertProject(organization);
+    analysis(stale.getMainBranchDto(), "2024-03-01", "ERROR", 40);
+
+    String json = call().execute().getInput();
+
+    assertJson(json).withStrictArrayOrder().isSimilarTo("""
+      {
+        "timeline": [
+          {"date": "2026-10-12", "projects": 1, "passed": 0, "failed": 1, "openIssues": 40},
+          {"date": "2026-10-13", "projects": 1, "passed": 0, "failed": 1, "openIssues": 40},
+          {"date": "2026-10-14", "projects": 1, "passed": 0, "failed": 1, "openIssues": 40}
+        ]
+      }
+      """);
+  }
+
+  @Test
   void fail_when_not_organization_administrator() {
     doThrow(new ForbiddenException("Insufficient privileges")).when(userSession).checkPermission(eq(ADMINISTER), any(OrganizationDto.class));
     TestRequest request = call();

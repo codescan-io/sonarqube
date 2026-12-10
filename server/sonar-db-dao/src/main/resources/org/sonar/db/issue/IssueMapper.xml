@@ -1436,6 +1436,7 @@
     group by i.issue_type, i.severity, i.resolution
   </select>
 
+  <!-- issues only, as everywhere else in analytics: security hotspots have no fixed or accepted outcome to count -->
   <sql id="customRuleIssuesOfOrganization">
     from issues i
     inner join rules r on r.uuid = i.rule_uuid and r.template_uuid is not null
@@ -1443,6 +1444,7 @@
     inner join projects p on p.uuid = pb.project_uuid
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      and i.issue_type &lt;&gt; 4
   </sql>
 
   <!-- groupKey: the rule uuid -->

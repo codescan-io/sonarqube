@@ -38,10 +38,16 @@ export interface CurrentIssues {
 }
 
 export async function fetchCurrentIssues(organization: string): Promise<CurrentIssues> {
-  const { projects } = await getProjectIssues(organization, true);
+  // The counts include hotspots to review, but the effort does not: the server adds up the effort of every type it
+  // counts, and the trend's remediation effort, like the issues page's, leaves hotspots out. Both answers are cached and
+  // shared with the other tabs.
+  const [withHotspots, issuesOnly] = await Promise.all([
+    getProjectIssues(organization, true),
+    getProjectIssues(organization),
+  ]);
   return {
-    effortMinutes: projects.reduce((sum, { effortMinutes }) => sum + effortMinutes, 0),
-    matrix: sumTypeSeverity(projects),
+    effortMinutes: issuesOnly.projects.reduce((sum, { effortMinutes }) => sum + effortMinutes, 0),
+    matrix: sumTypeSeverity(withHotspots.projects),
   };
 }
 

@@ -58,7 +58,8 @@ public class QualityTrendAction implements AnalyticsWsAction {
         "estimated time to fix all of them; open issues by severity and by type (hotspots to review included), accepted and " +
         "false-positive issues; open security issues by severity, and how many projects have no open Blocker or High " +
         "security issue ('secureProjects') among those whose analyses report that breakdown ('securityProjects'). " +
-        "A project counts from its first analysis in the year before the period.<br/>" +
+        "Every project analyzed before or during the period counts, however long ago: it starts the period with the latest " +
+        "value of each measure before it.<br/>" +
         "Requires 'Administer' permission on the organization.")
       .setSince("10.8")
       .setInternal(true)
@@ -81,7 +82,7 @@ public class QualityTrendAction implements AnalyticsWsAction {
 
       QualityTrendAggregator aggregator = new QualityTrendAggregator(period);
       dbClient.projectMeasureDao().scrollMainBranchHistoryForOrganization(dbSession, organization.getUuid(),
-        period.startMs() - QualityTrendAggregator.LOOKBACK_MS, period.startMs(), period.endMs(), QualityTrendAggregator.METRIC_KEYS, aggregator);
+        period.startMs(), period.endMs(), QualityTrendAggregator.METRIC_KEYS, aggregator);
 
       List<LocalDate> starts = period.bucketStarts();
       List<Point> points = aggregator.points();

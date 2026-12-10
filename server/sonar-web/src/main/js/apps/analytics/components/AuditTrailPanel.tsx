@@ -289,9 +289,17 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
   );
 }
 
+/** A severity as changed: an issue severity, or the severity of one software quality impact, as `SECURITY:HIGH`. */
+function severityLabel(value: string) {
+  const [quality, impactSeverity] = value.split(':');
+  return impactSeverity === undefined
+    ? translate('severity', value)
+    : `${translate('software_quality', quality)} ${translate('severity_impact', impactSeverity)}`;
+}
+
 function actionDetail(change: AuditChange) {
   if (change.action === 'SEVERITY_CHANGED' && change.from && change.to) {
-    return `${translate('severity', change.from)} → ${translate('severity', change.to)}`;
+    return `${severityLabel(change.from)} → ${severityLabel(change.to)}`;
   }
   if (change.action === 'STATUS_CHANGED' && change.to) {
     return `${change.from ?? ''} → ${change.to}`;
