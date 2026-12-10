@@ -204,6 +204,42 @@ it('should still show more after searching while more projects were loading', as
   expect(screen.queryByRole('link', { name: 'Project Three' })).not.toBeInTheDocument();
 });
 
+it('should keep showing more as loading when an older search fails', async () => {
+  const user = userEvent.setup();
+  renderProfileProjects({ isDefault: true });
+  expect(await screen.findByRole('link', { name: 'Project One' })).toBeInTheDocument();
+
+  let failOlderSearch: (reason: Error) => void = () => {};
+  jest
+    .mocked(getProfileProjects)
+    .mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failOlderSearch = reject;
+      }),
+    )
+    .mockResolvedValueOnce({
+      more: true,
+      paging: { pageIndex: 1, pageSize: 1, total: 2 },
+      results: [{ key: 'project-1', name: 'Project One', selected: true }],
+    })
+    .mockReturnValueOnce(new Promise(() => {}));
+  await user.type(screen.getByRole('searchbox'), 'pr');
+  await waitFor(() =>
+    expect(getProfileProjects).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'pr' })),
+  );
+  await user.type(screen.getByRole('searchbox'), 'o');
+  await user.click(await screen.findByRole('button', { name: 'show_more' }));
+  expect(getProfileProjects).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'pro', p: 2 }));
+
+  failOlderSearch(new Error('older search failed'));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+  expect(screen.getByRole('button', { name: 'show_more' })).toBeDisabled();
+  expect(getProfileProjects).toHaveBeenCalledTimes(4);
+});
+
 it('should not search with fewer than 2 characters, like the projects page', async () => {
   const user = userEvent.setup();
   renderProfileProjects({ isDefault: true });

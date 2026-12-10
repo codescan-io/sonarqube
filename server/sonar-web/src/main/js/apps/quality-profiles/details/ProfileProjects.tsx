@@ -79,16 +79,16 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
     this.mounted = false;
   }
 
-  stopLoading = () => {
-    if (this.mounted) {
-      this.setState({ loading: false, loadingMore: false });
-    }
-  };
-
   // A reply for an older profile or search text can arrive after the latest one.
   // Every change of these parameters calls loadProjects, which owns the loading flags from then on.
   isCurrentSearch(searchParams: ReturnType<ProfileProjects['getSearchParams']>) {
     return this.mounted && isEqual(searchParams, this.getSearchParams());
+  }
+
+  stopLoading(searchParams: ReturnType<ProfileProjects['getSearchParams']>) {
+    if (this.isCurrentSearch(searchParams)) {
+      this.setState({ loading: false, loadingMore: false });
+    }
   }
 
   loadProjects() {
@@ -104,7 +104,7 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
           page: 1,
         });
       }
-    }, this.stopLoading);
+    }, () => this.stopLoading(searchParams));
   }
 
   loadMore = () => {
@@ -120,7 +120,7 @@ export default class ProfileProjects extends React.PureComponent<Props, State> {
           page: state.page + 1,
         }));
       }
-    }, this.stopLoading);
+    }, () => this.stopLoading(searchParams));
   };
 
   getSearchParams() {
