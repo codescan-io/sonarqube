@@ -17,7 +17,8 @@
     org.archived_at as "archivedAt",
     org.ip_allowlist_enabled as "ipAllowlistEnabled",
     org.ip_allowlist_applies_to_admins as "ipAllowlistAppliesToAdmins",
-    org.invite_users_enabled as "inviteUsersEnabled"
+    org.invite_users_enabled as "inviteUsersEnabled",
+    org.retain_issue_history_enabled as "retainIssueHistoryEnabled"
   </sql>
 
   <sql id="defaultTemplatesColumns">
