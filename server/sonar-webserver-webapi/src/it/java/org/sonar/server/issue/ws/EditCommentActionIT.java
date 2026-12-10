@@ -126,7 +126,7 @@ public class EditCommentActionIT {
       .setParam("encodedText", "not+base64/");
     assertThatThrownBy(request::execute)
       .isInstanceOf(BadRequestException.class)
-      .hasMessage(\"Parameter 'encodedText' is not valid base64url");
+      .hasMessage("Parameter 'encodedText' is not valid base64url");
   }
 
   @Test

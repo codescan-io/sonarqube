@@ -142,7 +142,7 @@ public class CreateActionIT {
       .setParam(PARAM_ENCODED_URL, "not+base64/");
     assertThatThrownBy(testRequest::execute)
       .isInstanceOf(BadRequestException.class)
-      .hasMessage(\"Parameter 'encodedUrl' is not valid base64url");
+      .hasMessage("Parameter 'encodedUrl' is not valid base64url");
   }
 
   @Test

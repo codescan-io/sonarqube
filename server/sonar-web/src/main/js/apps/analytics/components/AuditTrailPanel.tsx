@@ -1,0 +1,388 @@
+/*
+ * SonarQube
+ * Copyright (C) 2009-2024 SonarSource SA
+ * mailto:info AT sonarsource DOT com
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+import {
+  Button,
+  ButtonVariety,
+  InputSize,
+  LinkStandalone,
+  Select,
+  Text,
+  TextSize,
+} from '@sonarsource/echoes-react';
+import * as React from 'react';
+import { ContentCell, NumericalCell, Table, TableRow } from '~design-system';
+import { formatMeasure } from '~sonar-aligned/helpers/measures';
+import { MetricType } from '~sonar-aligned/types/metrics';
+import {
+  AuditChange,
+  AuditRequest,
+  AuditUserActivity,
+  getIssueAudit,
+} from '../../../api/analytics';
+import DateFormatter from '../../../components/intl/DateFormatter';
+import { translate, translateWithParameters } from '../../../helpers/l10n';
+import { getComponentIssuesUrl } from '../../../helpers/urls';
+import { exportFileName, fetchAllPages } from '../csv';
+import { auditTable, auditUsersTable, userLabel } from '../governance';
+import { useIsReport } from '../report';
+import { periodRequest, useLoaded } from '../useLoaded';
+import ChartCard from './charts/ChartCard';
+import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
+import ExportCsvButton from './ExportCsvButton';
+import Pagination, { PAGE_SIZES } from './Pagination';
+
+const ALL_CATEGORIES = 'STATUS,SEVERITY,COMMENT,EXCEPTION_REASON';
+const CATEGORIES = ['STATUS', 'SEVERITY', 'COMMENT', 'EXCEPTION_REASON'];
+const USERS_SHOWN = 10;
+/** The per-user summary columns, as the audit names the actions. */
+const SUMMARY_COLUMNS = [
+  'accepted',
+  'false_positive',
+  'reopened',
+  'severity_changed',
+  'commented',
+  'exception_reason',
+];
+const CHANGE_COLUMNS = ['13%', '15%', '22%', '28%', '22%'];
+/** Message keys shared by the tables and their CSV export. */
+const AUDIT_ANALYSIS = 'analytics.governance.audit.analysis';
+const AUDIT_USER = 'analytics.governance.audit.user';
+
+/** Who accepted, dismissed, reopened, reclassified or commented on which finding, and when. */
+export default function AuditTrailPanel({
+  organization,
+  period,
+}: Readonly<{ organization: string; period: number }>) {
+  const isReport = useIsReport();
+  const [category, setCategory] = React.useState<string | null>(null);
+  const [user, setUser] = React.useState<string | null>(null);
+  // The page is kept with the request it was picked for: a new request starts on page 1 straight away, with no load of
+  // the old page first.
+  const [paging, setPaging] = React.useState<{ page: number; request?: AuditRequest }>({ page: 1 });
+  const [pageSize, setPageSize] = React.useState<number>(PAGE_SIZES[0]);
+
+  const request = React.useMemo<AuditRequest>(() => {
+    const { from, timeZone } = periodRequest(period);
+    return {
+      organization,
+      from,
+      timeZone,
+      categories: category ?? ALL_CATEGORIES,
+      user: user ?? undefined,
+    };
+  }, [organization, period, category, user]);
+
+  const page = paging.request === request ? paging.page : 1;
+
+  // The user filter lists everyone active over the period, whichever user is picked. With no user picked, the list
+  // itself sums up everyone, so it is asked for separately only once a user is picked. Each answer updates the list
+  // only while it still matches what is shown: until then, the previous list stands in.
+  const [everyone, setEveryone] = React.useState<AuditUserActivity[]>();
+  const shownRequest = React.useRef(request);
+  shownRequest.current = request;
+
+  const { data, error, loading, reload } = useLoaded(
+    () =>
+      getIssueAudit({ ...request, p: page, ps: pageSize }).then((result) => {
+        if (request.user === undefined && shownRequest.current === request) {
+          setEveryone(result.users);
+        }
+        return result;
+      }),
+    [request, page, pageSize],
+  );
+  const filtered = request.user !== undefined;
+  useLoaded(
+    () =>
+      filtered
+        ? getIssueAudit({ ...request, user: undefined, ps: 1 }).then(({ users }) => {
+            const shown = shownRequest.current;
+            if (shown.user !== undefined && sameScope(shown, request)) {
+              setEveryone(users);
+            }
+          })
+        : Promise.resolve(),
+    [request.organization, request.from, request.categories, filtered],
+  );
+
+  const exportAll = async () => {
+    const { items, truncated } = await fetchAllPages((p, ps) =>
+      getIssueAudit({ ...request, p, ps }).then((r) => ({ items: r.changes, paging: r.paging })),
+    );
+    return { ...auditTable(items), truncated };
+  };
+
+  if (data === undefined) {
+    return error ? <PanelError onRetry={reload} /> : <AuditSkeleton />;
+  }
+
+  return (
+    <div
+      aria-busy={loading}
+      className={`sw-grid sw-grid-cols-12 sw-gap-6 ${loading ? 'sw-opacity-50' : ''}`}
+    >
+      {error && (
+        <div className="sw-col-span-12">
+          <PanelError onRetry={reload} retrying={loading} />
+        </div>
+      )}
+      <ChartCard
+        action={
+          <ExportCsvButton
+            fileName={exportFileName('audit-by-user', organization)}
+            getTable={() => auditUsersTable(data.users, translate(AUDIT_ANALYSIS))}
+          />
+        }
+        className="sw-col-span-12"
+        description={translate('analytics.governance.audit.users.description')}
+        title={translate('analytics.governance.audit.users')}
+      >
+        <UsersTable users={data.users} />
+      </ChartCard>
+
+      <ChartCard
+        action={
+          <span className="sw-flex sw-flex-wrap sw-items-center sw-gap-3">
+            {!isReport && (
+              <>
+                <Select
+                  ariaLabel={translate('analytics.governance.audit.category')}
+                  className="sw-w-abs-200"
+                  data={CATEGORIES.map((value) => ({
+                    value,
+                    label: translate('analytics.governance.audit.category', value),
+                  }))}
+                  onChange={setCategory}
+                  placeholder={translate('analytics.governance.audit.all_changes')}
+                  size={InputSize.Medium}
+                  value={category}
+                />
+                <Select
+                  ariaLabel={translate(AUDIT_USER)}
+                  className="sw-w-abs-200"
+                  data={(everyone ?? [])
+                    .filter(
+                      (u): u is AuditUserActivity & { login: string } => u.login !== undefined,
+                    )
+                    .map((u) => ({
+                      value: u.login,
+                      label: userLabel({ login: u.login, name: u.name }),
+                    }))}
+                  isSearchable
+                  onChange={setUser}
+                  placeholder={translate('analytics.governance.audit.all_users')}
+                  size={InputSize.Medium}
+                  value={user}
+                />
+              </>
+            )}
+            <ExportCsvButton
+              fileName={exportFileName('audit-trail', organization)}
+              getTable={exportAll}
+            />
+          </span>
+        }
+        className="sw-col-span-12"
+        description={translate('analytics.governance.audit.description')}
+        title={translate('analytics.governance.audit')}
+      >
+        {data.changes.length === 0 ? (
+          <Text isSubdued>{translate('analytics.governance.audit.none')}</Text>
+        ) : (
+          <ChangesTable changes={data.changes} />
+        )}
+        <Pagination
+          onChange={(p, ps) => {
+            setPaging({ page: p, request });
+            setPageSize(ps);
+          }}
+          page={page}
+          pageSize={pageSize}
+          serverPaged
+          total={data.paging.total}
+        />
+      </ChartCard>
+    </div>
+  );
+}
+
+/** Whether two requests select the same changes, whoever made them. */
+function sameScope(a: AuditRequest, b: AuditRequest) {
+  return (
+    a.organization === b.organization &&
+    a.from === b.from &&
+    a.timeZone === b.timeZone &&
+    a.categories === b.categories
+  );
+}
+
+function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
+  const isReport = useIsReport();
+  const [expanded, setExpanded] = React.useState(false);
+  const integer = (value: number) => formatMeasure(value, MetricType.Integer);
+  const shown = expanded || isReport ? users : users.slice(0, USERS_SHOWN);
+  if (users.length === 0) {
+    return <Text isSubdued>{translate('analytics.governance.audit.none')}</Text>;
+  }
+  const widths = ['22%', '10%', ...SUMMARY_COLUMNS.map(() => `${68 / SUMMARY_COLUMNS.length}%`)];
+  return (
+    <>
+      <Table
+        columnCount={widths.length}
+        columnWidths={widths}
+        header={
+          <TableRow>
+            <ContentCell>{translate(AUDIT_USER)}</ContentCell>
+            <NumericalCell>{translate('analytics.governance.total')}</NumericalCell>
+            {SUMMARY_COLUMNS.map((action) => (
+              <NumericalCell key={action}>
+                {translate('analytics.governance.audit.action', action.toUpperCase())}
+              </NumericalCell>
+            ))}
+          </TableRow>
+        }
+      >
+        {shown.map((user) => (
+          <TableRow key={user.login ?? ''}>
+            <ContentCell>
+              {user.login ? (
+                userLabel({ login: user.login, name: user.name })
+              ) : (
+                <Text isSubdued>{translate(AUDIT_ANALYSIS)}</Text>
+              )}
+            </ContentCell>
+            <NumericalCell>{integer(user.total)}</NumericalCell>
+            {SUMMARY_COLUMNS.map((action) => (
+              <NumericalCell key={action}>{integer(user.actions[action] ?? 0)}</NumericalCell>
+            ))}
+          </TableRow>
+        ))}
+      </Table>
+      {!isReport && users.length > USERS_SHOWN && (
+        <div className="sw-flex sw-justify-center sw-mt-3">
+          <Button onClick={() => setExpanded(!expanded)} variety={ButtonVariety.DefaultGhost}>
+            {expanded
+              ? translate('analytics.governance.show_less')
+              : translateWithParameters('analytics.governance.show_all', users.length)}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A severity as changed: an issue severity, or the severity of one software quality impact, as `SECURITY:HIGH`. */
+function severityLabel(value: string) {
+  const [quality, impactSeverity] = value.split(':');
+  return impactSeverity === undefined
+    ? translate('severity', value)
+    : `${translate('software_quality', quality)} ${translate('severity_impact', impactSeverity)}`;
+}
+
+function actionDetail(change: AuditChange) {
+  if (change.action === 'SEVERITY_CHANGED' && change.from && change.to) {
+    return `${severityLabel(change.from)} → ${severityLabel(change.to)}`;
+  }
+  if (change.action === 'STATUS_CHANGED' && change.to) {
+    return `${change.from ?? ''} → ${change.to}`;
+  }
+  return change.text;
+}
+
+function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
+  return (
+    <Table
+      columnCount={CHANGE_COLUMNS.length}
+      columnWidths={CHANGE_COLUMNS}
+      header={
+        <TableRow>
+          <ContentCell>{translate('analytics.governance.audit.date')}</ContentCell>
+          <ContentCell>{translate(AUDIT_USER)}</ContentCell>
+          <ContentCell>{translate('analytics.governance.audit.change')}</ContentCell>
+          <ContentCell>{translate('analytics.governance.issue')}</ContentCell>
+          <ContentCell>{translate('analytics.quality.rule')}</ContentCell>
+        </TableRow>
+      }
+    >
+      {changes.map((change) => {
+        const detail = actionDetail(change);
+        return (
+          <TableRow key={change.id}>
+            <ContentCell className="sw-whitespace-nowrap">
+              <DateFormatter date={change.date} long={false} />
+            </ContentCell>
+            <ContentCell>
+              {change.user ? (
+                userLabel(change.user)
+              ) : (
+                <Text isSubdued>{translate(AUDIT_ANALYSIS)}</Text>
+              )}
+            </ContentCell>
+            <ContentCell>
+              <span className="sw-flex sw-flex-col sw-min-w-0">
+                <span>{translate('analytics.governance.audit.action', change.action)}</span>
+                {detail && (
+                  <Text className="sw-line-clamp-2" isSubdued size={TextSize.Small}>
+                    {detail}
+                  </Text>
+                )}
+              </span>
+            </ContentCell>
+            <ContentCell>
+              <span className="sw-flex sw-flex-col sw-min-w-0">
+                <LinkStandalone
+                  to={getComponentIssuesUrl(change.projectKey, {
+                    issues: change.issueKey,
+                    open: change.issueKey,
+                  })}
+                >
+                  {change.projectName ?? change.projectKey}
+                </LinkStandalone>
+                {change.filePath && (
+                  <span className="sw-truncate" title={change.filePath}>
+                    <Text isSubdued>{change.filePath}</Text>
+                  </span>
+                )}
+              </span>
+            </ContentCell>
+            <ContentCell>{change.ruleName ?? change.rule}</ContentCell>
+          </TableRow>
+        );
+      })}
+    </Table>
+  );
+}
+
+function PanelError(props: Readonly<{ onRetry: () => void; retrying?: boolean }>) {
+  return <LoadError message={translate('analytics.governance.audit.load_error')} {...props} />;
+}
+
+/** Activity by user, then the changes, while they load. */
+function AuditSkeleton() {
+  return (
+    <DashboardSkeleton>
+      <div className="sw-flex sw-flex-col sw-gap-6">
+        <SkeletonBlock style={{ height: 280 }} />
+        <SkeletonBlock style={{ height: 400 }} />
+      </div>
+    </DashboardSkeleton>
+  );
+}
