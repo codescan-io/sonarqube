@@ -69,6 +69,7 @@ public class IssueResolutionsAction implements AnalyticsWsAction {
       .setResponseExample(getClass().getResource("issue_resolutions-example.json"))
       .setHandler(this);
     AnalyticsWsSupport.defineOrganizationParam(action);
+    AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to cover only the issues of its main branch");
     AnalyticsPeriodParams.define(action);
     action.createParam(PARAM_INTERVAL)
       .setDescription("Size of the buckets")
@@ -80,14 +81,15 @@ public class IssueResolutionsAction implements AnalyticsWsAction {
   public void handle(Request request, Response response) throws Exception {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
+      String projectUuid = support.checkProjectUuid(dbSession, organization, request);
       long now = system2.now();
       Interval interval = Interval.valueOf(request.mandatoryParam(PARAM_INTERVAL).toUpperCase(Locale.ENGLISH));
       AnalyticsPeriod period = AnalyticsPeriodParams.parse(request, interval, now);
 
       ResolutionAggregator aggregator = new ResolutionAggregator(period);
-      dbClient.issueDao().scrollCreationDatesForOrganization(dbSession, organization.getUuid(), period.startMs(), period.endMs(),
+      dbClient.issueDao().scrollCreationDatesForOrganization(dbSession, organization.getUuid(), projectUuid, period.startMs(), period.endMs(),
         context -> aggregator.addCreation(context.getResultObject()));
-      dbClient.issueChangeDao().scrollResolutionChangesForOrganization(dbSession, organization.getUuid(), period.startMs(),
+      dbClient.issueChangeDao().scrollResolutionChangesForOrganization(dbSession, organization.getUuid(), projectUuid, period.startMs(),
         period.endMs(), context -> aggregator.addChange(context.getResultObject()));
 
       int retentionDays = configuration.getInt(DAYS_BEFORE_DELETING_CLOSED_ISSUES).orElse(DEFAULT_RETENTION_DAYS);

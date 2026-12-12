@@ -305,6 +305,9 @@
     left outer join project_branches pb on pb.uuid = ca.component_uuid
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and ca.entity_uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
       and ca.submitted_at &gt;= #{fromSubmittedAt,jdbcType=BIGINT}
       and ca.submitted_at &lt; #{toSubmittedAt,jdbcType=BIGINT}
   </select>
@@ -312,6 +315,9 @@
   <sql id="analyticsTaskWhere">
     where
       p.organization_uuid = #{query.organizationUuid,jdbcType=VARCHAR}
+      <if test="query.projectUuid != null">
+        and ca.entity_uuid = #{query.projectUuid,jdbcType=VARCHAR}
+      </if>
       and ca.submitted_at &gt;= #{query.fromSubmittedAt,jdbcType=BIGINT}
       and ca.submitted_at &lt; #{query.toSubmittedAt,jdbcType=BIGINT}
       <if test="query.taskType != null">
@@ -378,6 +384,12 @@
       and ca.main_is_last = ${_true}
   </select>
 
+  <sql id="analyticsProjectFilter">
+    <if test="projectUuid != null">
+      and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+    </if>
+  </sql>
+
   <sql id="analysesInPeriod">
     ca.task_type = 'REPORT'
     and ca.submitted_at &gt;= #{fromSubmittedAt,jdbcType=BIGINT}
@@ -399,6 +411,7 @@
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
       and p.qualifier = 'TRK'
+      <include refid="analyticsProjectFilter"/>
     group by p.uuid, p.kee, p.name
     order by count(ca.uuid) desc, p.kee
     <include refid="org.sonar.db.common.Common.pagination"/>
@@ -411,12 +424,14 @@
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
       and p.qualifier = 'TRK'
+      <include refid="analyticsProjectFilter"/>
   </select>
 
   <sql id="notAnalyzedWhere">
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
       and p.qualifier = 'TRK'
+      <include refid="analyticsProjectFilter"/>
       and not exists (
         select 1 from ce_activity ca where ca.entity_uuid = p.uuid and <include refid="analysesInPeriod"/>
       )

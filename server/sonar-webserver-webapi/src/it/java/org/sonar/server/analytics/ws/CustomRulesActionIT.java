@@ -32,6 +32,7 @@ import org.sonar.db.component.ProjectData;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.rule.RuleDto;
 import org.sonar.server.exceptions.ForbiddenException;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -81,7 +82,9 @@ class CustomRulesActionIT {
     assertThat(def.key()).isEqualTo("custom_rules");
     assertThat(def.isInternal()).isTrue();
     assertThat(def.responseExampleAsString()).isNotEmpty();
-    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "from", "to", "timeZone", "interval");
+    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "project", "from", "to", "timeZone", "interval", "include");
+    assertThat(def.param("from").isRequired()).isFalse();
+    assertThat(def.param("include").defaultValue()).isEqualTo("counts,timeline");
   }
 
   @Test
@@ -118,6 +121,102 @@ class CustomRulesActionIT {
       }
       """.formatted(noisy.getKey().toString(), template.getKey().toString()));
     assertThat(json).doesNotContain("Foreign", standard.getKey().toString());
+  }
+
+  @Test
+  void count_findings_without_a_period() {
+    RuleDto noisy = customRule("Noisy", null);
+    issue(noisy, "MAJOR", null, "2026-10-12", null);
+    issue(noisy, "MAJOR", "FALSE-POSITIVE", "2026-09-01", null);
+
+    String json = ws.newRequest()
+      .setParam("organization", organization.getKey())
+      .setParam("include", "counts")
+      .execute().getInput();
+
+    assertJson(json).isSimilarTo("""
+      {"rules": [{"name": "Noisy", "issues": {"total": 2, "open": 1, "falsePositive": 1}, "dismissalRate": 0.5}]}
+      """);
+    assertThat(json).doesNotContain("timeline", "period", "introduced");
+  }
+
+  @Test
+  void trend_findings_without_counting_them() {
+    RuleDto noisy = customRule("Noisy", null);
+    issue(noisy, "MAJOR", null, "2026-10-12", null);
+    // a shared rule with no finding in the period is left out, as in the counts it would only be listed with findings
+    RuleDto old = customRule("Old", null);
+    issue(old, "MAJOR", null, "2026-09-01", null);
+    customRule("Quiet", organization.getUuid());
+
+    String json = call().setParam("include", "timeline").execute().getInput();
+
+    assertJson(json).isSimilarTo("""
+      {
+        "period": {"from": "2026-10-12", "to": "2026-10-14", "interval": "day"},
+        "rules": [
+          {"name": "Noisy", "introduced": 1, "closed": 0, "timeline": [{"date": "2026-10-12", "introduced": 1}, {}, {}]},
+          {"name": "Quiet", "introduced": 0}
+        ]
+      }
+      """);
+    assertThat(json).doesNotContain("\"issues\"", "Old");
+  }
+
+  @Test
+  void fail_when_the_timeline_is_asked_without_a_period() {
+    TestRequest request = ws.newRequest()
+      .setParam("organization", organization.getKey())
+      .setParam("include", "timeline");
+
+    assertThatThrownBy(request::execute).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("from");
+  }
+
+  @Test
+  void return_no_rule_when_the_organization_has_no_custom_rule() {
+    issue(db.rules().insertIssueRule(), "MAJOR", null, "2026-10-12", null);
+
+    assertJson(call().execute().getInput()).isSimilarTo("""
+      {"rules": []}
+      """);
+  }
+
+  @Test
+  void filter_by_project() {
+    RuleDto noisy = customRule("Noisy", organization.getUuid());
+    issue(noisy, "MAJOR", null, "2026-10-12", null);
+    ProjectData sibling = testing.insertProject(organization);
+    ComponentDto siblingFile = db.components().insertFile(sibling.getMainBranchDto());
+    db.issues().insert(noisy, sibling.getMainBranchDto(), siblingFile, i -> i.setType(1).setSeverity("BLOCKER").setResolution(null)
+      .setStatus("OPEN").setIssueCreationTime(day("2026-10-13") + 3_600_000L));
+
+    assertJson(call().execute().getInput()).isSimilarTo("""
+      {"rules": [{"name": "Noisy", "issues": {"total": 2, "open": 2}, "introduced": 2}]}
+      """);
+    assertJson(call().setParam("project", project.projectKey()).execute().getInput()).isSimilarTo("""
+      {
+        "rules": [{
+          "name": "Noisy",
+          "issues": {"total": 1, "open": 1, "openBySeverity": {"MAJOR": 1}},
+          "introduced": 1,
+          "timeline": [
+            {"date": "2026-10-12", "introduced": 1},
+            {"date": "2026-10-13", "introduced": 0},
+            {"date": "2026-10-14", "introduced": 0}
+          ]
+        }]
+      }
+      """);
+  }
+
+  @Test
+  void fail_when_project_is_of_another_organization() {
+    ProjectData other = testing.insertProject(testing.insertOrganization("analytics-other-org"));
+    TestRequest request = call().setParam("project", other.projectKey());
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Project '" + other.projectKey() + "' not found");
   }
 
   @Test

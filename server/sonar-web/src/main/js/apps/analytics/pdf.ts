@@ -193,9 +193,12 @@ export async function downloadPdf(report: PdfReport) {
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     pdf.setPage(page);
+    pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
-    pdf.setTextColor(110);
+    pdf.setTextColor(0);
     pdf.text(report.header, MARGIN.side, 10);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(110);
     pdf.text(report.pageLabel(page, pages), PAGE.width - MARGIN.side, PAGE.height - 8, {
       align: 'right',
     });

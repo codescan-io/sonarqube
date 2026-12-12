@@ -41,11 +41,12 @@ import {
 import { OrganizationHealth, getOrganizationHealth } from '../../../api/codescan-analytics';
 import { searchIssues } from '../../../api/issues';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
-import { getComponentIssuesUrl, getOrgIssuesUrl } from '../../../helpers/urls';
+import { getComponentIssuesUrl } from '../../../helpers/urls';
 import { formatChange, getChange } from '../activity';
 import { CsvTable, exportFileName } from '../csv';
 import { countOf } from '../governance';
-import { fetchCurrentIssues, periodStart, withCurrent } from '../period';
+import { fetchCurrentIssues, periodStart, usePeriodEnd, withCurrent } from '../period';
+import { healthInScope, scopeParam, useProjectScope, useScopedIssuesUrl } from '../projectScope';
 import { AgeBucket, IMPACT_SEVERITIES, SLA_SEVERITIES, getAgeBuckets } from '../quality';
 import { AnalyticsSection, sectionId } from '../report';
 import { periodRequest } from '../useLoaded';
@@ -56,7 +57,6 @@ import { toDelta } from './charts/Delta';
 import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
 import FindingsBreakdown from './FindingsBreakdown';
-import SecurityPostureTrend from './SecurityPostureTrend';
 import SecurityRemediationPanel from './SecurityRemediationPanel';
 import StatTile from './StatTile';
 
@@ -89,16 +89,24 @@ function facetOf(response: Awaited<ReturnType<typeof searchIssues>> | undefined,
   return response.facets.find((facet) => facet.property === property)?.values ?? [];
 }
 
-async function fetchRiskData(organization: string, days: number): Promise<RiskData> {
-  const request = { organization, ...periodRequest(days) };
+async function fetchRiskData(
+  organization: string,
+  days: number,
+  project?: string,
+  end?: string,
+): Promise<RiskData> {
+  const request = { organization, ...periodRequest(days, end), ...scopeParam(project) };
+  // the issue searches take the project as their projects filter
+  const issueScope = project === undefined ? {} : { projects: project };
   const buckets = getAgeBuckets(new Date());
 
   const [trend, current, security, rulesAndLanguages, ...ages] = await Promise.all([
     getQualityTrend(request),
-    fetchCurrentIssues(organization),
+    fetchCurrentIssues(organization, project),
     getSecurityRemediation(request),
     searchIssues({
       organization,
+      ...issueScope,
       issueStatuses: OPEN,
       facets: 'rules,languages',
       additionalFields: 'rules,languages',
@@ -107,6 +115,7 @@ async function fetchRiskData(organization: string, days: number): Promise<RiskDa
     ...buckets.map((bucket) =>
       searchIssues({
         organization,
+        ...issueScope,
         issueStatuses: OPEN,
         impactSoftwareQualities: 'SECURITY',
         facets: 'impactSeverities',
@@ -128,7 +137,8 @@ async function fetchRiskData(organization: string, days: number): Promise<RiskDa
   );
 
   return {
-    trend: withCurrent(trend.timeline, current),
+    // a range that ended in the past keeps its own last point: today's counts belong to no day of it
+    trend: end === undefined ? withCurrent(trend.timeline, current) : trend.timeline,
     matrix: current.matrix,
     security,
     rules: facetOf(rulesAndLanguages, 'rules')
@@ -151,6 +161,8 @@ async function fetchRiskData(organization: string, days: number): Promise<RiskDa
  * their SLA, how old the open ones are, and which rules and technologies raise the most issues.
  */
 export default function QualityDashboard({ organization, period }: Readonly<Props>) {
+  const project = useProjectScope();
+  const end = usePeriodEnd();
   const [data, setData] = React.useState<RiskData>();
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
@@ -160,7 +172,7 @@ export default function QualityDashboard({ organization, period }: Readonly<Prop
     let active = true;
     setLoading(true);
     setError(false);
-    fetchRiskData(organization, period).then(
+    fetchRiskData(organization, period, project, end).then(
       (result) => {
         if (active) {
           setData(result);
@@ -177,7 +189,7 @@ export default function QualityDashboard({ organization, period }: Readonly<Prop
     return () => {
       active = false;
     };
-  }, [organization, period, attempt]);
+  }, [organization, period, project, end, attempt]);
 
   return (
     <>
@@ -202,9 +214,6 @@ export default function QualityDashboard({ organization, period }: Readonly<Prop
               weekly={period > 31}
             />
           </div>
-          <div id={sectionId(AnalyticsSection.Posture)}>
-            <SecurityPostureTrend className="sw-mb-6" trend={data.trend} weekly={period > 31} />
-          </div>
           <div id={sectionId(AnalyticsSection.Remediation)} />
           <SecurityRemediationPanel
             data={data.security}
@@ -220,6 +229,7 @@ export default function QualityDashboard({ organization, period }: Readonly<Prop
 }
 
 function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organization: string }>) {
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const navigate = useNavigate();
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
   const first = periodStart(data.trend);
@@ -246,7 +256,7 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
         icon={<IconBug />}
         info={translate('analytics.quality.open_issues.info')}
         label={translate('analytics.quality.open_issues')}
-        onClick={() => navigate(getOrgIssuesUrl({ issueStatuses: OPEN }, organization))}
+        onClick={() => navigate(scopedIssuesUrl({ issueStatuses: OPEN }, organization))}
         trend={data.trend.map(({ openIssues }) => openIssues)}
       >
         {last ? integer(last.openIssues) : '-'}
@@ -258,7 +268,7 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
         info={translate('analytics.quality.vulnerabilities.info')}
         label={translate('analytics.quality.vulnerabilities')}
         onClick={() =>
-          navigate(getOrgIssuesUrl({ issueStatuses: OPEN, types: 'VULNERABILITY' }, organization))
+          navigate(scopedIssuesUrl({ issueStatuses: OPEN, types: 'VULNERABILITY' }, organization))
         }
         trend={data.trend.map(({ vulnerabilities }) => vulnerabilities)}
       >
@@ -272,7 +282,7 @@ function RiskTiles({ data, organization }: Readonly<{ data: RiskData; organizati
         label={translate('analytics.risk.high_severity')}
         onClick={() =>
           navigate(
-            getOrgIssuesUrl({ issueStatuses: OPEN, severities: 'BLOCKER,CRITICAL' }, organization),
+            scopedIssuesUrl({ issueStatuses: OPEN, severities: 'BLOCKER,CRITICAL' }, organization),
           )
         }
       >
@@ -309,6 +319,7 @@ function RootCauseCharts({
   data,
   organization,
 }: Readonly<{ data: RiskData; organization: string }>) {
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const navigate = useNavigate();
   const counted = (items: RiskData['rules'], title: string): CsvTable => ({
     header: [title, translate('analytics.quality.issues')],
@@ -318,6 +329,7 @@ function RootCauseCharts({
   return (
     <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-8">
       <ChartCard
+        asOfToday
         action={
           <ExportCsvButton
             fileName={exportFileName('open-security-issues-by-age', organization)}
@@ -335,6 +347,7 @@ function RootCauseCharts({
       </ChartCard>
 
       <ChartCard
+        asOfToday
         action={
           <ExportCsvButton
             fileName={exportFileName('most-frequent-rules', organization)}
@@ -354,7 +367,7 @@ function RootCauseCharts({
               value: count,
             }))}
             onSelect={(rule) =>
-              navigate(getOrgIssuesUrl({ issueStatuses: OPEN, rules: rule }, organization))
+              navigate(scopedIssuesUrl({ issueStatuses: OPEN, rules: rule }, organization))
             }
           />
         ) : (
@@ -363,6 +376,7 @@ function RootCauseCharts({
       </ChartCard>
 
       <ChartCard
+        asOfToday
         action={
           <ExportCsvButton
             fileName={exportFileName('open-issues-by-technology', organization)}
@@ -382,7 +396,7 @@ function RootCauseCharts({
               value: count,
             }))}
             onSelect={(language) =>
-              navigate(getOrgIssuesUrl({ issueStatuses: OPEN, languages: language }, organization))
+              navigate(scopedIssuesUrl({ issueStatuses: OPEN, languages: language }, organization))
             }
           />
         ) : (
@@ -399,15 +413,19 @@ function SecurityAgeTable({
   matrix,
   organization,
 }: Readonly<{ matrix: RiskData['ageMatrix']; organization: string }>) {
+  const scopedIssuesUrl = useScopedIssuesUrl();
   return (
     <Table
+      className="sw-table-fixed"
       columnCount={AGE_COLUMNS.length}
       columnWidths={AGE_COLUMNS}
       header={
         <TableRow>
           <ContentCell>{translate(SEVERITY_LABEL)}</ContentCell>
           {matrix.map(({ bucket }) => (
-            <NumericalCell key={bucket.key}>{translate(AGE_LABEL, bucket.key)}</NumericalCell>
+            <ContentCell className="sw-justify-center sw-text-center" key={bucket.key}>
+              {translate(AGE_LABEL, bucket.key)}
+            </ContentCell>
           ))}
         </TableRow>
       }
@@ -419,14 +437,15 @@ function SecurityAgeTable({
             const count = counts[severity] ?? 0;
             const breach = bucket.pastSla && SLA_SEVERITIES.includes(severity) && count > 0;
             return (
-              <NumericalCell
+              <ContentCell
+                className="sw-justify-center sw-text-center"
                 key={bucket.key}
                 style={breach ? { backgroundColor: tint(STATUS_COLORS.danger, 12) } : undefined}
               >
                 {count > 0 ? (
                   <LinkStandalone
                     aria-label={`${translate('severity_impact', severity)}, ${translate(AGE_LABEL, bucket.key)}: ${count}`}
-                    to={getOrgIssuesUrl(
+                    to={scopedIssuesUrl(
                       {
                         issueStatuses: OPEN,
                         impactSoftwareQualities: 'SECURITY',
@@ -442,7 +461,7 @@ function SecurityAgeTable({
                 ) : (
                   '0'
                 )}
-              </NumericalCell>
+              </ContentCell>
             );
           })}
         </TableRow>
@@ -456,29 +475,32 @@ function SecurityAgeTable({
  * or when CodeScan's own services do not answer.
  */
 function RootCauses({ organization }: Readonly<{ organization: string }>) {
+  const project = useProjectScope();
   const [causes, setCauses] = React.useState<OrganizationHealth['rootCauses']>([]);
 
   React.useEffect(() => {
     let active = true;
     getOrganizationHealth(organization).then(
-      (health) => active && setCauses(health.rootCauses),
+      (health) => active && setCauses(healthInScope(health, project).rootCauses),
       () => active && setCauses([]),
     );
     return () => {
       active = false;
     };
-  }, [organization]);
+  }, [organization, project]);
 
   if (causes.length === 0) {
     return null;
   }
   return (
     <ChartCard
+      asOfToday
       className="sw-mb-8"
       description={translate('analytics.quality.root_causes.description')}
       title={translate('analytics.quality.root_causes')}
     >
       <Table
+        className="sw-table-fixed"
         columnCount={ROOT_CAUSE_COLUMNS.length}
         columnWidths={ROOT_CAUSE_COLUMNS}
         header={

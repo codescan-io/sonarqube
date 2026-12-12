@@ -23,6 +23,7 @@ import com.google.common.collect.Lists;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import javax.annotation.Nullable;
 import org.apache.ibatis.session.ResultHandler;
 import org.sonar.core.util.UuidFactory;
 import org.sonar.db.Dao;
@@ -80,10 +81,11 @@ public class ProjectMeasureDao implements Dao {
   /**
    * Streams the given measures of every main branch analysis of the organization's projects in [{@code periodStart},
    * {@code toDate}), oldest first, preceded by the latest value of each measure of each main branch before
-   * {@code periodStart}, however old: the state each project starts the period with.
+   * {@code periodStart}, however old: the state each project starts the period with. Only the main branch of the project
+   * {@code projectUuid} when it is set.
    */
-  public void scrollMainBranchHistoryForOrganization(DbSession dbSession, String organizationUuid, long periodStart, long toDate,
-    List<String> metricKeys, ResultHandler<MainBranchMeasureHistoryDto> handler) {
-    mapper(dbSession).scrollMainBranchHistoryForOrganization(organizationUuid, periodStart, toDate, metricKeys, handler);
+  public void scrollMainBranchHistoryForOrganization(DbSession dbSession, String organizationUuid, @Nullable String projectUuid,
+    long periodStart, long toDate, List<String> metricKeys, ResultHandler<MainBranchMeasureHistoryDto> handler) {
+    mapper(dbSession).scrollMainBranchHistoryForOrganization(organizationUuid, projectUuid, periodStart, toDate, metricKeys, handler);
   }
 }

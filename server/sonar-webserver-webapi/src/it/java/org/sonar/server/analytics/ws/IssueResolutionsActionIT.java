@@ -38,6 +38,7 @@ import org.sonar.db.issue.IssueDto;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.rule.RuleDto;
 import org.sonar.server.exceptions.ForbiddenException;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -86,7 +87,7 @@ class IssueResolutionsActionIT {
     assertThat(def.key()).isEqualTo("issue_resolutions");
     assertThat(def.isInternal()).isTrue();
     assertThat(def.responseExampleAsString()).isNotEmpty();
-    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "from", "to", "timeZone", "interval");
+    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "project", "from", "to", "timeZone", "interval");
   }
 
   @Test
@@ -134,6 +135,30 @@ class IssueResolutionsActionIT {
     assertJson(call().execute().getInput()).isSimilarTo("""
       {"retentionDays": 30, "completeFrom": "2026-09-14"}
       """);
+  }
+
+  @Test
+  void filter_by_project() {
+    issue(project.getMainBranchDto(), "2026-10-12");
+    ProjectData sibling = testing.insertProject(organization);
+    resolve(issue(sibling.getMainBranchDto(), "2026-10-12"), "2026-10-13", "FIXED", null);
+
+    assertJson(call().execute().getInput()).isSimilarTo("""
+      {"totals": {"introduced": 2, "fixed": 1, "resolved": 1}}
+      """);
+    assertJson(call().setParam("project", project.projectKey()).execute().getInput()).isSimilarTo("""
+      {"totals": {"introduced": 1, "fixed": 0, "resolved": 0, "fixedByAnalysis": 0, "netChange": 1}}
+      """);
+  }
+
+  @Test
+  void fail_when_project_is_of_another_organization() {
+    ProjectData other = testing.insertProject(testing.insertOrganization("analytics-other-org"));
+    TestRequest request = call().setParam("project", other.projectKey());
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Project '" + other.projectKey() + "' not found");
   }
 
   @Test

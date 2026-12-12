@@ -116,5 +116,9 @@ public interface RuleMapper {
 
   Long countByQuery(@Param("query") RuleListQuery query);
 
-  List<CustomRuleDto> selectCustomRulesForOrganization(@Param("organizationUuid") String organizationUuid);
+  List<CustomRuleDto> selectCustomRulesOfOrganization(@Param("organizationUuid") String organizationUuid);
+
+  List<String> selectCustomRuleUuidsVisibleToOrganization(@Param("organizationUuid") String organizationUuid);
+
+  List<CustomRuleDto> selectCustomRulesByUuids(@Param("uuids") List<String> uuids);
 }

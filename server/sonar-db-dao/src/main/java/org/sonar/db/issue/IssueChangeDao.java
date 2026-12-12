@@ -190,10 +190,12 @@ public class IssueChangeDao implements Dao {
    * by creation date, which is indexed. A row is never created before the change it records (changes copied from another
    * branch get the date of the copy), so this keeps every change of the period; the margin covers a scanner clock ahead of
    * the server's.
+   * <p>
+   * Only the changes of the issues of the main branch of the project {@code projectUuid} when it is set.
    */
-  public void scrollResolutionChangesForOrganization(DbSession dbSession, String organizationUuid, long fromDate, long toDate,
-    ResultHandler<IssueResolutionChangeDto> handler) {
-    dbSession.getMapper(IssueChangeMapper.class).scrollResolutionChangesForOrganization(organizationUuid, fromDate, toDate,
+  public void scrollResolutionChangesForOrganization(DbSession dbSession, String organizationUuid, @Nullable String projectUuid,
+    long fromDate, long toDate, ResultHandler<IssueResolutionChangeDto> handler) {
+    dbSession.getMapper(IssueChangeMapper.class).scrollResolutionChangesForOrganization(organizationUuid, projectUuid, fromDate, toDate,
       fromDate - CREATED_AT_MARGIN_MS, handler);
   }
 }

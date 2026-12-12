@@ -22,6 +22,7 @@ import * as React from 'react';
 import { getProjectIssues } from '../../api/analytics';
 import { TaskStatuses } from '../../types/tasks';
 import { useRetry } from './components/DashboardStates';
+import { useProjectScope } from './projectScope';
 import {
   AnalyticsProject,
   IssueMatrix,
@@ -55,6 +56,8 @@ export interface OverviewData {
  * status. Projects come first, so the page can render; issues and tasks follow, each in one request.
  */
 export function useOverviewData(organization: string): OverviewData {
+  // the page's project scope: the tab is drawn again for another one, so it holds for the hook's life
+  const project = useProjectScope();
   const [projects, setProjects] = React.useState<AnalyticsProject[]>([]);
   const [totalProjects, setTotalProjects] = React.useState(0);
   const [loadingProjects, setLoadingProjects] = React.useState(true);
@@ -96,7 +99,7 @@ export function useOverviewData(organization: string): OverviewData {
     // The second effect gets the same answer from the cache. Task statuses are not cached, so they are asked for once,
     // by the second effect.
     getProjectIssues(organization).catch(() => undefined);
-    fetchOrganizationProjects(organization).then(
+    fetchOrganizationProjects(organization, project).then(
       (result) => {
         if (active) {
           setProjects(result.projects);
@@ -116,7 +119,7 @@ export function useOverviewData(organization: string): OverviewData {
     return () => {
       active = false;
     };
-  }, [organization, attempt]);
+  }, [organization, project, attempt]);
 
   // Issues and background tasks are loaded once for every project; all filtering after
   // that happens in the browser, so clicking around the charts is instant.

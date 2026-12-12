@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { useTheme } from '@emotion/react';
 import styled from '@emotion/styled';
 import { Text } from '@sonarsource/echoes-react';
 import classNames from 'classnames';
@@ -41,6 +42,8 @@ interface Props {
   items: DonutItem[];
   onSelect?: (key: string) => void;
   selectedKey?: string;
+  /** A ring with the headline in its hole, or a full pie with the headline above its legend. */
+  variant?: 'donut' | 'pie';
 }
 
 const SIZE = 196;
@@ -48,11 +51,15 @@ const THICKNESS = 30;
 const HOVER_GROWTH = 4;
 
 /**
- * Donut with a clickable legend. Hovering a segment (or its legend row) shows its numbers
- * in the centre; clicking toggles it as a filter.
+ * Donut, or pie, with a clickable legend. Hovering a segment (or its legend row) shows its numbers in the headline, in
+ * the donut's centre or above the pie's legend; clicking toggles it as a filter.
  */
 export default function Donut(props: Readonly<Props>) {
-  const { centerLabel, centerValue, items, onSelect, selectedKey } = props;
+  const { centerLabel, centerValue, items, onSelect, selectedKey, variant = 'donut' } = props;
+  const isPie = variant === 'pie';
+  const theme = useTheme();
+  // slices are parted by thin lines in the card's colour, the way the ring's segments are parted by gaps
+  const separator = themeColor('backgroundSecondary')({ theme });
   const [hovered, setHovered] = React.useState<string>();
 
   const total = items.reduce((sum, item) => sum + item.value, 0);
@@ -60,23 +67,34 @@ export default function Donut(props: Readonly<Props>) {
   const arcs = pie<DonutItem>()
     .sort(null)
     .value((item) => item.value)
-    .padAngle(total > 0 ? 0.02 : 0)(items);
+    .padAngle(total > 0 && !isPie ? 0.02 : 0)(items);
 
   const focus = items.find(({ key }) => key === (hovered ?? selectedKey));
+  const headline = (
+    <>
+      <span className="sw-heading-xl">
+        {focus ? `${shareOf(focus.value, total)}%` : centerValue}
+      </span>
+      <Text isSubdued>{focus ? focus.label : centerLabel}</Text>
+    </>
+  );
 
   return (
     <div className="sw-flex sw-items-center sw-gap-6">
       <div className="sw-relative sw-shrink-0" style={{ height: SIZE, width: SIZE }}>
         <svg aria-hidden height={SIZE} width={SIZE}>
           <g transform={`translate(${SIZE / 2}, ${SIZE / 2})`}>
-            {total === 0 && (
-              <circle
-                fill="none"
-                r={radius - THICKNESS / 2}
-                strokeWidth={THICKNESS}
-                style={{ stroke: TRACK_COLOR }}
-              />
-            )}
+            {total === 0 &&
+              (isPie ? (
+                <circle r={radius} style={{ fill: TRACK_COLOR }} />
+              ) : (
+                <circle
+                  fill="none"
+                  r={radius - THICKNESS / 2}
+                  strokeWidth={THICKNESS}
+                  style={{ stroke: TRACK_COLOR }}
+                />
+              ))}
             {arcs.map((datum) => (
               <Segment
                 datum={datum}
@@ -84,21 +102,23 @@ export default function Donut(props: Readonly<Props>) {
                 key={datum.data.key}
                 onHover={setHovered}
                 onSelect={onSelect}
+                isPie={isPie}
                 radius={radius}
                 selectedKey={selectedKey}
+                separator={separator}
               />
             ))}
           </g>
         </svg>
-        <div className="sw-absolute sw-inset-0 sw-flex sw-flex-col sw-items-center sw-justify-center sw-pointer-events-none">
-          <span className="sw-heading-xl">
-            {focus ? `${shareOf(focus.value, total)}%` : centerValue}
-          </span>
-          <Text isSubdued>{focus ? focus.label : centerLabel}</Text>
-        </div>
+        {!isPie && (
+          <div className="sw-absolute sw-inset-0 sw-flex sw-flex-col sw-items-center sw-justify-center sw-pointer-events-none">
+            {headline}
+          </div>
+        )}
       </div>
 
       <ul className="sw-flex sw-flex-col sw-gap-1 sw-flex-1 sw-min-w-0">
+        {isPie && <li className="sw-flex sw-flex-col sw-px-2 sw-mb-2">{headline}</li>}
         {items.map((item) => (
           <LegendItem
             item={item}
@@ -118,24 +138,28 @@ export default function Donut(props: Readonly<Props>) {
 function Segment({
   datum,
   hovered,
+  isPie,
   onHover,
   onSelect,
   radius,
   selectedKey,
+  separator,
 }: Readonly<{
   datum: PieArcDatum<DonutItem>;
   hovered?: string;
+  isPie: boolean;
   onHover: (key?: string) => void;
   onSelect?: (key: string) => void;
   radius: number;
   selectedKey?: string;
+  separator: string;
 }>) {
   const { key, color } = datum.data;
   const active = hovered === key || selectedKey === key;
   const faded = (hovered ?? selectedKey) !== undefined && !active;
   return (
     <path
-      d={drawArc(datum, radius, active)}
+      d={drawArc(datum, radius, active, isPie)}
       onClick={onSelect ? () => onSelect(key) : undefined}
       onMouseEnter={() => onHover(key)}
       onMouseLeave={() => onHover(undefined)}
@@ -143,6 +167,8 @@ function Segment({
         cursor: onSelect ? 'pointer' : undefined,
         fill: color,
         opacity: faded ? 0.35 : 1,
+        stroke: isPie ? separator : undefined,
+        strokeWidth: isPie ? 2 : undefined,
         transition: 'opacity 0.2s',
       }}
     />
@@ -187,13 +213,13 @@ function LegendItem({
   );
 }
 
-/** The path of a segment, pushed out a little when it is active. */
-function drawArc(datum: PieArcDatum<DonutItem>, radius: number, grow: boolean) {
+/** The path of a segment, a ring's or a pie's down to the centre, pushed out a little when it is active. */
+function drawArc(datum: PieArcDatum<DonutItem>, radius: number, grow: boolean, isPie: boolean) {
   return (
     arc<PieArcDatum<DonutItem>>()
-      .innerRadius(radius - THICKNESS)
+      .innerRadius(isPie ? 0 : radius - THICKNESS)
       .outerRadius(radius + (grow ? HOVER_GROWTH : 0))
-      .cornerRadius(3)(datum) ?? undefined
+      .cornerRadius(isPie ? 0 : 3)(datum) ?? undefined
   );
 }
 

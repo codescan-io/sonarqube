@@ -29,6 +29,7 @@ import org.sonar.db.ce.CeQueueDto;
 import org.sonar.db.component.ProjectData;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.server.exceptions.ForbiddenException;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -74,7 +75,7 @@ class QueueActionIT {
     assertThat(def.key()).isEqualTo("queue");
     assertThat(def.isInternal()).isTrue();
     assertThat(def.responseExampleAsString()).isNotEmpty();
-    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization");
+    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "project");
   }
 
   @Test
@@ -100,6 +101,31 @@ class QueueActionIT {
       {"pending": 0, "inProgress": 0}
       """);
     assertThat(json).doesNotContain("oldestPending");
+  }
+
+  @Test
+  void filter_by_project() {
+    ProjectData sibling = testing.insertProject(organization);
+    testing.insertQueued(testing.newTask(project, project.getMainBranchDto(), 900_000L), CeQueueDto.Status.PENDING);
+    testing.insertQueued(testing.newTask(sibling, sibling.getMainBranchDto(), 400_000L), CeQueueDto.Status.PENDING);
+    testing.insertQueued(testing.newTask(sibling, sibling.getMainBranchDto(), 100_000L), CeQueueDto.Status.IN_PROGRESS);
+
+    assertJson(call().execute().getInput()).isSimilarTo("""
+      {"pending": 2, "inProgress": 1, "oldestPendingAgeMs": 600000}
+      """);
+    assertJson(call().setParam("project", project.projectKey()).execute().getInput()).isSimilarTo("""
+      {"pending": 1, "inProgress": 0, "oldestPendingAgeMs": 100000}
+      """);
+  }
+
+  @Test
+  void fail_when_project_is_of_another_organization() {
+    ProjectData other = testing.insertProject(testing.insertOrganization("analytics-other-org"));
+    TestRequest request = call().setParam("project", other.projectKey());
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Project '" + other.projectKey() + "' not found");
   }
 
   @Test

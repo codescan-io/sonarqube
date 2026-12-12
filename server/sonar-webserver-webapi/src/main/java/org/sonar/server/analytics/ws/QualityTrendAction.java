@@ -56,8 +56,7 @@ public class QualityTrendAction implements AnalyticsWsAction {
       .setDescription("State of the organization's main branches at the end of every day or week of a period: how many projects " +
         "pass or fail their quality gate, how many open issues, vulnerabilities and blocker issues they have, and the " +
         "estimated time to fix all of them; open issues by severity and by type (hotspots to review included), accepted and " +
-        "false-positive issues; open security issues by severity, and how many projects have no open Blocker or High " +
-        "security issue ('secureProjects') among those whose analyses report that breakdown ('securityProjects'). " +
+        "false-positive issues. " +
         "Every project analyzed before or during the period counts, however long ago: it starts the period with the latest " +
         "value of each measure before it.<br/>" +
         "Requires 'Administer' permission on the organization.")
@@ -66,6 +65,7 @@ public class QualityTrendAction implements AnalyticsWsAction {
       .setResponseExample(getClass().getResource("quality_trend-example.json"))
       .setHandler(this);
     AnalyticsWsSupport.defineOrganizationParam(action);
+    AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to cover only its main branch");
     AnalyticsPeriodParams.define(action);
     action.createParam(PARAM_INTERVAL)
       .setDescription("Size of the buckets")
@@ -77,11 +77,12 @@ public class QualityTrendAction implements AnalyticsWsAction {
   public void handle(Request request, Response response) throws Exception {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
+      String projectUuid = support.checkProjectUuid(dbSession, organization, request);
       Interval interval = Interval.valueOf(request.mandatoryParam(PARAM_INTERVAL).toUpperCase(Locale.ENGLISH));
       AnalyticsPeriod period = AnalyticsPeriodParams.parse(request, interval, system2.now());
 
       QualityTrendAggregator aggregator = new QualityTrendAggregator(period);
-      dbClient.projectMeasureDao().scrollMainBranchHistoryForOrganization(dbSession, organization.getUuid(),
+      dbClient.projectMeasureDao().scrollMainBranchHistoryForOrganization(dbSession, organization.getUuid(), projectUuid,
         period.startMs(), period.endMs(), QualityTrendAggregator.METRIC_KEYS, aggregator);
 
       List<LocalDate> starts = period.bucketStarts();
@@ -110,9 +111,6 @@ public class QualityTrendAction implements AnalyticsWsAction {
             .prop("falsePositiveIssues", point.falsePositiveIssues());
           writeBreakdown(json, "bySeverity", QualityTrendAggregator.SEVERITIES, point.bySeverity());
           writeBreakdown(json, "byType", QualityTrendAggregator.TYPES, point.byType());
-          json.prop("securityProjects", point.securityProjects())
-            .prop("secureProjects", point.secureProjects());
-          writeBreakdown(json, "securityBySeverity", QualityTrendAggregator.SECURITY_SEVERITIES, point.securityBySeverity());
           json.endObject();
         }
         json.endArray().endObject();

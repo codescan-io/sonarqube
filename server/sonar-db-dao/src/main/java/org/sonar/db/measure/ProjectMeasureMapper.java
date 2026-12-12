@@ -21,6 +21,7 @@ package org.sonar.db.measure;
 
 import java.util.List;
 import javax.annotation.CheckForNull;
+import javax.annotation.Nullable;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.session.ResultHandler;
 
@@ -43,6 +44,6 @@ public interface ProjectMeasureMapper {
 
   void insert(ProjectMeasureDto projectMeasureDto);
 
-  void scrollMainBranchHistoryForOrganization(@Param("organizationUuid") String organizationUuid,
+  void scrollMainBranchHistoryForOrganization(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
     @Param("periodStart") long periodStart, @Param("toDate") long toDate, @Param("metricKeys") List<String> metricKeys, ResultHandler<MainBranchMeasureHistoryDto> handler);
 }

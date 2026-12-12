@@ -51,21 +51,25 @@ import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { formatChange, getActivityRequest, getChange } from '../activity';
 import { BriefData, Insight, buildInsights, computeOrganizationHealth, formatDays } from '../brief';
 import { Health, share } from '../health';
-import { fetchCurrentIssues, periodStart, withCurrent } from '../period';
+import {
+  fetchCurrentIssues,
+  periodEndDate,
+  periodStart,
+  usePeriodEnd,
+  withCurrent,
+} from '../period';
+import { healthInScope, scopeParam, useProjectScope } from '../projectScope';
 import { getFocusList } from '../quality';
 import { AnalyticsTab } from '../report';
 import { formatHours } from '../roi';
-import { computeTeams, hasTeams } from '../teams';
 import { periodRequest } from '../useLoaded';
 import { useOverviewData } from '../useOverviewData';
-import { UNTAGGED } from '../utils';
 import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, STATUS_COLORS, tint } from './charts/colors';
 import { toDelta } from './charts/Delta';
 import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
 import HealthBreakdown from './HealthBreakdown';
 import HealthGrade, { GRADE_COLORS } from './HealthGrade';
-import { postureChange, securityPosture } from './SecurityPostureTrend';
 import { SlaList } from './SecurityRemediationPanel';
 import StatTile, { InfoText } from './StatTile';
 
@@ -78,7 +82,6 @@ interface Props {
 
 const TOP_RISKS = 3;
 const EXPIRING_SOON_DAYS = 30;
-const TEAMS_SHOWN = 3;
 /**
  * An optional part that takes longer than this is left out, so one slow service cannot hold the whole brief back.
  * Parts the health score and the headline numbers are computed from have no limit: leaving one out would quietly
@@ -87,10 +90,20 @@ const TEAMS_SHOWN = 3;
 const OPTIONAL_TIMEOUT_MS = 8000;
 
 /** Every part but the quality trend is optional: a part that fails is left out of the brief. */
-async function fetchBrief(organization: string, days: number): Promise<BriefData> {
+async function fetchBrief(
+  organization: string,
+  days: number,
+  project?: string,
+  end?: string,
+): Promise<BriefData> {
   // The same requests the Risk, Governance and Activity tabs make, so the answers are shared through the cache.
-  const request = { organization, ...periodRequest(days) };
-  const activityRequest = { organization, ...getActivityRequest(days, new Date()) };
+  const scope = scopeParam(project);
+  const request = { organization, ...periodRequest(days, end), ...scope };
+  const activityRequest = {
+    organization,
+    ...getActivityRequest(days, periodEndDate(end)),
+    ...scope,
+  };
   const scored = <T,>(promise: Promise<T>) => promise.catch(() => undefined);
   const optional = <T,>(promise: Promise<T>) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -102,15 +115,15 @@ async function fetchBrief(organization: string, days: number): Promise<BriefData
   const [trend, current, resolutions, security, activity, health, healthWeights, exceptions] =
     await Promise.all([
       getQualityTrend(request),
-      scored(fetchCurrentIssues(organization)),
+      scored(fetchCurrentIssues(organization, project)),
       scored(getIssueResolutions(request)),
       scored(getSecurityRemediation(request)),
       scored(getOrganizationActivity(activityRequest)),
-      optional(getOrganizationHealth(organization)),
+      optional(getOrganizationHealth(organization).then((h) => healthInScope(h, project))),
       // no time limit: the score would otherwise silently use the default weights
       scored(getHealthWeights(organization)),
       optional(
-        getExceptions({ organization, ps: 1, soonDays: EXPIRING_SOON_DAYS }).then(
+        getExceptions({ organization, ps: 1, soonDays: EXPIRING_SOON_DAYS, ...scope }).then(
           ({ summary }) => summary,
         ),
       ),
@@ -122,7 +135,8 @@ async function fetchBrief(organization: string, days: number): Promise<BriefData
     qualityGateChanges: health?.qualityGateChanges,
     resolutions,
     security,
-    trend: withCurrent(trend.timeline, current),
+    // a range that ended in the past keeps its own last point: today's counts belong to no day of it
+    trend: end === undefined ? withCurrent(trend.timeline, current) : trend.timeline,
   };
 }
 
@@ -132,6 +146,8 @@ async function fetchBrief(organization: string, days: number): Promise<BriefData
  * load read before the save.
  */
 function useBrief(organization: string, period: number) {
+  const project = useProjectScope();
+  const end = usePeriodEnd();
   const [loaded, setLoaded] = React.useState<{ data: BriefData; organization: string }>();
   const data = loaded?.organization === organization ? loaded.data : undefined;
   const [loading, setLoading] = React.useState(true);
@@ -146,7 +162,7 @@ function useBrief(organization: string, period: number) {
     const savesAtStart = saved.current.count;
     setLoading(true);
     setError(false);
-    fetchBrief(organization, period).then(
+    fetchBrief(organization, period, project, end).then(
       (result) => {
         if (active) {
           const { count, organization: savedFor, weights } = saved.current;
@@ -168,7 +184,7 @@ function useBrief(organization: string, period: number) {
     return () => {
       active = false;
     };
-  }, [organization, period, attempt]);
+  }, [organization, period, project, end, attempt]);
 
   const saveWeights = React.useCallback(
     (healthWeights: HealthWeights) => {
@@ -271,23 +287,8 @@ function BriefContent({
       <Kpis data={data} onOpen={onOpen} />
 
       <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-6">
-        {hasTeams(overview.projects) ? (
-          <>
-            <TopRisks className="sw-col-span-12 sm:sw-col-span-7" now={now} overview={overview} />
-            <TeamsAtAGlance
-              className="sw-col-span-12 sm:sw-col-span-5"
-              now={now}
-              overview={overview}
-            />
-          </>
-        ) : (
-          <TopRisks className="sw-col-span-12" now={now} overview={overview} />
-        )}
+        <TopRisks className="sw-col-span-12" now={now} overview={overview} />
       </div>
-
-      <Text as="p" isSubdued>
-        {translate('analytics.brief.footnote')}
-      </Text>
     </div>
   );
 }
@@ -431,26 +432,6 @@ function blockersOf({ bySeverity }: QualityTrendPoint) {
 
 type TileProps = Readonly<{ data: BriefData; onClick?: () => void }>;
 
-/** Security posture now and at the start of the period. */
-function PostureTile({ data, onClick }: TileProps) {
-  const { now: postureNow, then: postureThen } = postureChange(data.trend);
-  return (
-    <StatTile
-      color={
-        postureNow === undefined || postureNow >= 80 ? STATUS_COLORS.success : STATUS_COLORS.warning
-      }
-      delta={pointsDelta(postureNow, postureThen)}
-      icon={<IconSecurityFinding />}
-      info={translate('analytics.brief.headline.posture.info')}
-      label={translate('analytics.brief.headline.posture')}
-      onClick={onClick}
-      trend={data.trend.map(securityPosture)}
-    >
-      {percent(postureNow)}
-    </StatTile>
-  );
-}
-
 /** Quality gate compliance: the share of gated projects that pass. */
 function ComplianceTile({ data, onClick }: TileProps) {
   const { first, last } = trendEnds(data.trend);
@@ -588,16 +569,15 @@ function ReviewTile({ data, onClick }: TileProps) {
 }
 
 /**
- * The six figures a reader checks first: security posture, compliance, findings, release blockers, exceptions and what
- * waits for a review. Each opens the tab with its detail.
+ * The five figures a reader checks first: compliance, findings, release blockers, exceptions and what waits for a
+ * review. Each opens the tab with its detail.
  */
 function HeadlineCards({
   data,
   onOpen,
 }: Readonly<{ data: BriefData; onOpen?: (tab: AnalyticsTab) => void }>) {
   return (
-    <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 lg:sw-grid-cols-6 sw-gap-4 sw-mb-6">
-      <PostureTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
+    <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 lg:sw-grid-cols-5 sw-gap-4 sw-mb-6">
       <ComplianceTile data={data} onClick={opener(onOpen, AnalyticsTab.Governance)} />
       <FindingsTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
       <BlockersTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
@@ -764,6 +744,7 @@ function TopRisks({
   );
   return (
     <ChartCard
+      asOfToday
       className={className}
       description={translate('analytics.brief.risks.description')}
       loading={overview.loadingIssues || overview.loadingTasks}
@@ -791,60 +772,6 @@ function TopRisks({
             </li>
           ))}
         </ol>
-      )}
-    </ChartCard>
-  );
-}
-
-function TeamsAtAGlance({
-  className,
-  now,
-  overview,
-}: Readonly<{
-  className: string;
-  now: Date;
-  overview: ReturnType<typeof useOverviewData>;
-}>) {
-  const teams = React.useMemo(
-    () =>
-      computeTeams({
-        effortMinutes: overview.effortMinutes,
-        matrices: overview.matrices,
-        now,
-        projects: overview.projects,
-        taskStatuses: overview.taskStatuses,
-      }).filter(({ tag }) => tag !== UNTAGGED),
-    [overview.effortMinutes, overview.matrices, overview.projects, overview.taskStatuses, now],
-  );
-  const best = teams.slice(0, TEAMS_SHOWN);
-  const worst = teams.length > TEAMS_SHOWN ? teams.slice(-TEAMS_SHOWN).reverse() : [];
-  const row = (team: (typeof teams)[number]) => (
-    <li className="sw-flex sw-items-center sw-justify-between sw-gap-3" key={team.tag}>
-      <span className="sw-flex sw-items-center sw-gap-2 sw-min-w-0">
-        <HealthGrade grade={team.health.grade} score={team.health.score} />
-        <Text className="sw-truncate">{team.tag}</Text>
-      </span>
-      <Text isSubdued>{formatHours(team.remediationMinutes)}</Text>
-    </li>
-  );
-  return (
-    <ChartCard
-      className={className}
-      description={translate('analytics.brief.teams.description')}
-      loading={overview.loadingIssues || overview.loadingTasks}
-      title={translate('analytics.teams.title')}
-    >
-      <Text as="p" className="sw-typo-semibold sw-mb-2">
-        {translate('analytics.brief.teams.leading')}
-      </Text>
-      <ul className="sw-flex sw-flex-col sw-gap-2 sw-mb-4">{best.map(row)}</ul>
-      {worst.length > 0 && (
-        <>
-          <Text as="p" className="sw-typo-semibold sw-mb-2">
-            {translate('analytics.brief.teams.lagging')}
-          </Text>
-          <ul className="sw-flex sw-flex-col sw-gap-2">{worst.map(row)}</ul>
-        </>
       )}
     </ChartCard>
   );

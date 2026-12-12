@@ -42,9 +42,14 @@ class AnalyticsPeriodParams {
   }
 
   static void define(WebService.NewAction action) {
+    define(action, true);
+  }
+
+  /** With {@code fromRequired} false, for an action that reads a period only for some of what it returns. */
+  static void define(WebService.NewAction action, boolean fromRequired) {
     action.createParam(PARAM_FROM)
       .setDescription("First day of the period, included")
-      .setRequired(true)
+      .setRequired(fromRequired)
       .setExampleValue("2026-09-13");
     action.createParam(PARAM_TO)
       .setDescription("Last day of the period, included. Defaults to today.")

@@ -30,6 +30,8 @@ interface Axis {
 
 interface Props {
   columns: Axis[];
+  /** Whether a row's cells open anything; every row's do when absent. */
+  isSelectable?: (row: string) => boolean;
   onSelect?: (row: string, column: string) => void;
   rows: Axis[];
   selected?: { column?: string; row?: string };
@@ -40,7 +42,14 @@ interface Props {
 const DARK_CELL_THRESHOLD = 0.55;
 
 /** Rows x columns grid whose cells darken with their count; clicking a cell filters by both. */
-export default function Heatmap({ columns, onSelect, rows, selected, values }: Readonly<Props>) {
+export default function Heatmap({
+  columns,
+  isSelectable,
+  onSelect,
+  rows,
+  selected,
+  values,
+}: Readonly<Props>) {
   const max = Math.max(
     ...rows.flatMap((row) => columns.map((column) => values[row.key]?.[column.key] ?? 0)),
     1,
@@ -70,6 +79,7 @@ export default function Heatmap({ columns, onSelect, rows, selected, values }: R
           const value = values[row.key]?.[column.key] ?? 0;
           const strength = value / max;
           const formatted = formatMeasure(value, MetricType.Integer);
+          const selectable = onSelect !== undefined && (isSelectable?.(row.key) ?? true);
           return (
             <Tooltip
               content={`${row.label} · ${column.label}: ${formatted}`}
@@ -77,7 +87,7 @@ export default function Heatmap({ columns, onSelect, rows, selected, values }: R
             >
               <button
                 className="sw-h-10 sw-rounded-1 sw-border-0 sw-typo-semibold sw-transition-opacity"
-                disabled={!onSelect}
+                disabled={!selectable}
                 onClick={() => onSelect?.(row.key, column.key)}
                 style={{
                   backgroundColor:
@@ -85,7 +95,7 @@ export default function Heatmap({ columns, onSelect, rows, selected, values }: R
                       ? TRACK_COLOR
                       : tint(MAGNITUDE_COLOR, 15 + Math.round(strength * 85)),
                   color: strength > DARK_CELL_THRESHOLD ? 'white' : undefined,
-                  cursor: onSelect ? 'pointer' : undefined,
+                  cursor: selectable ? 'pointer' : undefined,
                   opacity: isFaded(row.key, column.key) ? 0.35 : 1,
                 }}
                 type="button"

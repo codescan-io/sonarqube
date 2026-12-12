@@ -23,10 +23,12 @@ import { Button, Text } from '@sonarsource/echoes-react';
 import { format } from 'date-fns';
 import * as React from 'react';
 import { FlagMessage, Spinner } from '~design-system';
+import { getComponentData } from '../../../api/components';
 import DateFormatter from '../../../components/intl/DateFormatter';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { ReportGroup } from '../governance';
 import { downloadPdf } from '../pdf';
+import { CustomRange } from '../period';
 import { ANALYTICS_TABS, AnalyticsTab, FULL_REPORT, ReportContext, ReportKind } from '../report';
 import ActivityDashboard from './ActivityDashboard';
 import AnalyticsDashboard from './AnalyticsDashboard';
@@ -42,6 +44,12 @@ interface Props {
   organization: string;
   organizationName: string;
   period: number;
+  /** The project the page is scoped to, by key; omitted when the report covers every project. */
+  project?: string;
+  /** Display name of that project, for the cover and page headers. */
+  projectName?: string;
+  /** The range of dates picked on the page, if any: the period then ends on its last day. */
+  range?: CustomRange;
   /** The scan comparison to show, as picked on the page. */
   scan?: ScanSelection;
 }
@@ -169,6 +177,9 @@ export default function AnalyticsReport({
   organization,
   organizationName,
   period,
+  project,
+  projectName,
+  range,
   scan,
 }: Readonly<Props>) {
   const root = React.useRef<HTMLDivElement>(null);
@@ -177,13 +188,65 @@ export default function AnalyticsReport({
   const [progress, setProgress] = React.useState<{ done: number; total: number }>();
   const [failed, setFailed] = React.useState(false);
   const [attempt, setAttempt] = React.useState(0);
-  const periodLabel = translate('analytics.quality.period', String(period));
+  const periodLabel = range
+    ? translateWithParameters('analytics.period.range', range.start, range.end)
+    : translate('analytics.quality.period', String(period));
   const title = titleOf(kind);
+  // Project key is kept for the filename only; the cover and headers use the display name.
+  const [scopedProject] = React.useState(() => project);
+  const [projectLabel, setProjectLabel] = React.useState<string | undefined>(() =>
+    projectName && projectName !== project ? projectName : undefined,
+  );
+
+  // Resolve the human-readable project name so the PDF never shows only the key to customers.
+  React.useEffect(() => {
+    if (scopedProject === undefined) {
+      setProjectLabel(undefined);
+      return undefined;
+    }
+    if (projectName && projectName !== scopedProject) {
+      setProjectLabel(projectName);
+      return undefined;
+    }
+    let active = true;
+    getComponentData({ component: scopedProject }).then(
+      ({ component }) => {
+        if (active) {
+          setProjectLabel(component.name);
+        }
+      },
+      () => {
+        if (active) {
+          // Last resort so the PDF still downloads; prefer any provided name over the bare key.
+          setProjectLabel(projectName && projectName !== scopedProject ? projectName : scopedProject);
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [projectName, scopedProject]);
+
+  const scopeReady = scopedProject === undefined || projectLabel !== undefined;
+  // Literal prefix so a missing l10n entry cannot surface as "analytics.report.project.<key>".
+  const projectPart = projectLabel !== undefined ? `Project: ${projectLabel}` : undefined;
+  const subtitle =
+    projectPart !== undefined
+      ? `${organizationName} · ${projectPart} · ${periodLabel}`
+      : translateWithParameters('analytics.report.subtitle', organizationName, periodLabel);
+  const header =
+    projectPart !== undefined
+      ? `${title} · ${organizationName} · ${projectPart} · ${periodLabel}`
+      : `${title} · ${organizationName} · ${periodLabel}`;
   const filePrefix = kind === FULL_REPORT ? 'analytics-report' : `${kind}-report`;
+  const fileName =
+    scopedProject !== undefined
+      ? `${filePrefix}-${organization}-${scopedProject}-${format(now, 'yyyy-MM-dd')}.pdf`
+      : `${filePrefix}-${organization}-${format(now, 'yyyy-MM-dd')}.pdf`;
 
   React.useEffect(() => {
     const cover = root.current?.querySelector<HTMLElement>('[data-report-cover]');
-    if (!ready || !root.current || !cover) {
+    if (!ready || !scopeReady || !root.current || !cover) {
       return undefined;
     }
     let active = true;
@@ -191,8 +254,8 @@ export default function AnalyticsReport({
     setProgress(undefined);
     downloadPdf({
       cover,
-      fileName: `${filePrefix}-${organization}-${format(now, 'yyyy-MM-dd')}.pdf`,
-      header: `${title} · ${organizationName} · ${periodLabel}`,
+      fileName,
+      header,
       onProgress: (done, total) => active && setProgress({ done, total }),
       pageLabel: (page, pages) => translateWithParameters('analytics.report.page', page, pages),
       sections: Array.from(
@@ -205,7 +268,7 @@ export default function AnalyticsReport({
     return () => {
       active = false;
     };
-  }, [ready, attempt, onDone, organization, organizationName, periodLabel, now, title, filePrefix]);
+  }, [ready, scopeReady, attempt, onDone, fileName, header]);
 
   const sections = React.useMemo(
     () => sectionsOf(kind, organization, period, scan),
@@ -241,7 +304,7 @@ export default function AnalyticsReport({
           <header className="sw-pb-4" data-report-cover>
             <h1 className="sw-heading-xl">{title}</h1>
             <Text as="p" className="sw-mt-2">
-              {translateWithParameters('analytics.report.subtitle', organizationName, periodLabel)}
+              {subtitle}
             </Text>
             <Text as="p" isSubdued>
               {translate('analytics.report.generated')} <DateFormatter date={now} long />

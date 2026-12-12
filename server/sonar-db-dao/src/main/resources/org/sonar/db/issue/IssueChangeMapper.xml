@@ -315,6 +315,9 @@
     inner join projects p on p.uuid = pb.project_uuid
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
       and c.change_type = 'diff'
       and c.created_at &gt;= #{minCreatedAt,jdbcType=BIGINT}
       and coalesce(c.issue_change_creation_date, c.created_at) &gt;= #{fromDate,jdbcType=BIGINT}
@@ -341,18 +344,8 @@
     comp.path as filePath
   </sql>
 
-  <sql id="auditChangesFromWhere">
-    from issue_changes c
-    inner join issues i on i.kee = c.issue_key
-    inner join project_branches pb on pb.uuid = c.project_uuid and pb.is_main = ${_true}
-    inner join projects p on p.uuid = pb.project_uuid
-    inner join rules r on r.uuid = i.rule_uuid
-    left outer join components comp on comp.uuid = i.component_uuid
-    <include refid="auditChangesWhere"/>
-  </sql>
-
-  <!-- the changes of an organization's issues, without the file of each issue; the rules join only keeps the same rows
-       as auditChangesFromWhere, so the total matches the pages that can be listed -->
+  <!-- the changes of an organization's issues, without the file of each issue: the rules join keeps only the changes that can
+       be listed, so the total matches the pages -->
   <sql id="auditChangesNarrowFromWhere">
     from issue_changes c
     inner join issues i on i.kee = c.issue_key
@@ -399,11 +392,23 @@
       </if>
   </sql>
 
+  <!-- the page is chosen first on narrow rows, then only its changes are joined to their file: sorting every change of the
+       period with all its columns and file, to keep one page of them, is what made this slow on large organizations -->
   <select id="selectAuditChangesForOrganization" parameterType="map" resultType="org.sonar.db.issue.IssueAuditChangeDto">
     select <include refid="auditChangeColumns"/>
-    <include refid="auditChangesFromWhere"/>
-    order by coalesce(c.issue_change_creation_date, c.created_at) desc, c.uuid
-    <include refid="org.sonar.db.common.Common.pagination"/>
+    from (
+      select c.uuid as pageUuid, coalesce(c.issue_change_creation_date, c.created_at) as pageChangedAt
+      <include refid="auditChangesNarrowFromWhere"/>
+      order by coalesce(c.issue_change_creation_date, c.created_at) desc, c.uuid
+      <include refid="org.sonar.db.common.Common.pagination"/>
+    ) page
+    inner join issue_changes c on c.uuid = page.pageUuid
+    inner join issues i on i.kee = c.issue_key
+    inner join project_branches pb on pb.uuid = c.project_uuid
+    inner join projects p on p.uuid = pb.project_uuid
+    inner join rules r on r.uuid = i.rule_uuid
+    left outer join components comp on comp.uuid = i.component_uuid
+    order by page.pageChangedAt desc, page.pageUuid
   </select>
 
   <!-- only what a summary of every change needs: who made it, and what it was -->

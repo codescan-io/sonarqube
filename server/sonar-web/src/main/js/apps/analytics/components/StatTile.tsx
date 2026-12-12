@@ -44,7 +44,7 @@ interface Props {
   delta?: DeltaProps;
   footnote?: string;
   icon: React.ReactNode;
-  /** How the figure is worked out, behind an info button next to the label: text, one paragraph per line, or content. */
+  /** How the figure is worked out, shown on hover of the info icon next to the label: text, one paragraph per line, or content. */
   info?: React.ReactNode;
   label: string;
   loading?: boolean;
@@ -166,18 +166,25 @@ function paragraphsOf(text: string) {
 }
 
 function InfoButton({ info, label }: Readonly<{ info: React.ReactNode; label: string }>) {
+  const [open, setOpen] = React.useState(false);
+
   return (
     <Popover
       align={PopoverAlign.Start}
       description={typeof info === 'string' ? <InfoText text={info} /> : info}
+      isOpen={open}
       title={label}
     >
       <Button
+        aria-label={translateWithParameters('analytics.info_about', label)}
         className="sw-p-0 sw-h-fit sw-min-h-fit sw-shrink-0"
+        onBlur={() => setOpen(false)}
+        onFocus={() => setOpen(true)}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
         variety={ButtonVariety.DefaultGhost}
       >
         <IconInfo color="echoes-color-icon-subdued" />
-        <span className="sw-sr-only">{translateWithParameters('analytics.info_about', label)}</span>
       </Button>
     </Popover>
   );

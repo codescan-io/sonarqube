@@ -34,6 +34,7 @@ import org.sonar.db.component.BranchType;
 import org.sonar.db.component.ProjectData;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.server.exceptions.ForbiddenException;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -80,7 +81,7 @@ class TasksActionIT {
     assertThat(def.isInternal()).isTrue();
     assertThat(def.responseExampleAsString()).isNotEmpty();
     assertThat(def.params()).extracting(WebService.Param::key)
-      .containsOnly("organization", "from", "to", "timeZone", "statuses", "type", "s", "p", "ps");
+      .containsOnly("organization", "project", "from", "to", "timeZone", "statuses", "type", "s", "p", "ps");
   }
 
   @Test
@@ -155,6 +156,33 @@ class TasksActionIT {
     assertJson(call().setParam("p", "2").setParam("ps", "2").execute().getInput()).isSimilarTo("""
       {"paging": {"pageIndex": 2, "pageSize": 2, "total": 3}, "tasks": [{"executionTimeMs": 100}]}
       """);
+  }
+
+  @Test
+  void filter_by_project() {
+    ProjectData other = testing.insertProject(organization);
+    insert(project.getMainBranchDto(), "2026-10-14", 1, Status.SUCCESS, 100L, 1L, null);
+    testing.insertActivity(testing.newTask(other, other.getMainBranchDto(), day("2026-10-14") + 1), Status.FAILED, null, null);
+
+    assertJson(call().execute().getInput()).isSimilarTo("""
+      {"paging": {"total": 2}}
+      """);
+    assertJson(call().setParam("project", project.projectKey()).execute().getInput()).isSimilarTo("""
+      {"paging": {"total": 1}, "tasks": [{"projectKey": "%s", "status": "SUCCESS"}]}
+      """.formatted(project.projectKey()));
+    assertJson(call().setParam("project", project.projectKey()).setParam("statuses", "FAILED").execute().getInput()).isSimilarTo("""
+      {"paging": {"total": 0}, "tasks": []}
+      """);
+  }
+
+  @Test
+  void fail_when_project_is_of_another_organization() {
+    ProjectData other = testing.insertProject(testing.insertOrganization("analytics-other-org"));
+    TestRequest request = call().setParam("project", other.projectKey());
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Project '" + other.projectKey() + "' not found");
   }
 
   @Test

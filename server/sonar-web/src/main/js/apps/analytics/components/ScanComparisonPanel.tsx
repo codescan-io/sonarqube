@@ -70,11 +70,13 @@ import { getComponentIssuesUrl } from '../../../helpers/urls';
 import { Analysis } from '../../../types/project-activity';
 import { CsvTable, exportFileName, fetchAllPages } from '../csv';
 import { countOf, scanChangesTable, scanIssuesTable, userLabel } from '../governance';
+import { useProjectScope } from '../projectScope';
 import { useIsReport } from '../report';
 import { scrollBelowHeader } from '../scroll';
 import { SEVERITIES } from '../utils';
 import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, STATUS_COLORS } from './charts/colors';
+import CompactToggle from './CompactToggle';
 import ExportCsvButton from './ExportCsvButton';
 import Pagination, { PAGE_SIZES } from './Pagination';
 import StatTile from './StatTile';
@@ -301,7 +303,13 @@ export default function ScanComparisonPanel({
   selection: initialSelection = NO_SCAN_SELECTION,
 }: Readonly<Props>) {
   const isReport = useIsReport();
-  const [selection, setSelection] = React.useState(initialSelection);
+  // Scoped to one project, the page compares that project's scans: its own project picker gives way to the page's.
+  const scope = useProjectScope();
+  const [selection, setSelection] = React.useState<ScanSelection>(() =>
+    scope === undefined || initialSelection.project === scope
+      ? initialSelection
+      : { base: null, current: null, project: scope },
+  );
   const { base, current, project } = selection;
   // The latest selection, for answers that arrive after the user picked something else
   const selectionRef = React.useRef(selection);
@@ -323,6 +331,7 @@ export default function ScanComparisonPanel({
           analyses={analyses}
           onSearch={search}
           onUpdate={update}
+          projectLocked={scope !== undefined}
           projects={projects}
           selection={selection}
         />
@@ -376,12 +385,15 @@ function ScanPicker({
   analyses,
   onSearch,
   onUpdate,
+  projectLocked,
   projects,
   selection,
 }: Readonly<{
   analyses: Analysis[];
   onSearch: (query: string) => void;
   onUpdate: (changes: Partial<ScanSelection>) => void;
+  /** The page is scoped to the selection's project: it is picked at the top of the page, not here. */
+  projectLocked: boolean;
   projects: ProjectOption[];
   selection: ScanSelection;
 }>) {
@@ -389,17 +401,19 @@ function ScanPicker({
   const olderAnalyses = olderAnalysesThan(analyses, current);
   return (
     <Card className="sw-flex sw-flex-wrap sw-items-end sw-gap-4 sw-mb-6">
-      <SelectAsync
-        className="sw-w-abs-300"
-        data={projects}
-        label={translate('analytics.governance.scan.project')}
-        onChange={(value) => onUpdate({ project: value, base: null, current: null })}
-        onSearch={onSearch}
-        placeholder={translate('analytics.governance.scan.project.placeholder')}
-        size={InputSize.Large}
-        value={project}
-        valueIcon={<IconProject />}
-      />
+      {!projectLocked && (
+        <SelectAsync
+          className="sw-w-abs-300"
+          data={projects}
+          label={translate('analytics.governance.scan.project')}
+          onChange={(value) => onUpdate({ project: value, base: null, current: null })}
+          onSearch={onSearch}
+          placeholder={translate('analytics.governance.scan.project.placeholder')}
+          size={InputSize.Large}
+          value={project}
+          valueIcon={<IconProject />}
+        />
+      )}
       <Select
         className="sw-w-abs-300"
         data={olderAnalyses.map((a) => ({ label: analysisLabel(a), value: a.key }))}
@@ -822,6 +836,7 @@ function MeasuresTable({ comparison }: Readonly<{ comparison: ScanComparison }>)
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
   return (
     <Table
+      className="sw-table-fixed"
       columnCount={4}
       columnWidths={['40%', '20%', '20%', '20%']}
       header={
@@ -886,13 +901,16 @@ function IssueLink({
   const where = `${issue.filePath ?? issue.issueKey}${issue.line ? `:${issue.line}` : ''}`;
   return issue.projectKey ? (
     <LinkStandalone
-      className="sw-break-all"
+      className="sw-truncate"
+      title={where}
       to={getComponentIssuesUrl(issue.projectKey, { issues: issue.issueKey, open: issue.issueKey })}
     >
       {where}
     </LinkStandalone>
   ) : (
-    <span className="sw-break-all">{where}</span>
+    <span className="sw-truncate" title={where}>
+      {where}
+    </span>
   );
 }
 
@@ -901,7 +919,7 @@ function RuleCell({ name, rule }: Readonly<{ name?: string; rule: string }>) {
     <span className="sw-flex sw-flex-col sw-min-w-0">
       <Text>{name ?? rule}</Text>
       {name && (
-        <Text className="sw-break-all" isSubdued size={TextSize.Small}>
+        <Text className="sw-truncate" isSubdued size={TextSize.Small} title={rule}>
           {rule}
         </Text>
       )}
@@ -1044,12 +1062,14 @@ function FindingsCard({
       )}
     >
       {tabs && onListChange && (
-        <ToggleButton
-          label={translate('analytics.governance.scan.lists')}
-          onChange={onListChange}
-          options={tabs}
-          value={list}
-        />
+        <CompactToggle>
+          <ToggleButton
+            label={translate('analytics.governance.scan.lists')}
+            onChange={onListChange}
+            options={tabs}
+            value={list}
+          />
+        </CompactToggle>
       )}
       <div className={tabs ? 'sw-mt-4' : undefined}>
         {error && (
@@ -1128,6 +1148,7 @@ function FindingsPage({
 function IssueTable({ issues }: Readonly<{ issues: AnalyticsIssue[] }>) {
   return (
     <Table
+      className="sw-table-fixed"
       columnCount={ISSUE_COLUMNS.length}
       columnWidths={ISSUE_COLUMNS}
       header={
@@ -1178,6 +1199,7 @@ function ChangeTable({
   };
   return (
     <Table
+      className="sw-table-fixed"
       columnCount={CHANGE_COLUMNS.length}
       columnWidths={CHANGE_COLUMNS}
       header={

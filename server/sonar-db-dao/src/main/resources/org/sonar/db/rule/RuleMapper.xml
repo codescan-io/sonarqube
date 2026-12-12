@@ -827,9 +827,7 @@
     </if>
   </sql>
 
-  <!-- custom rules of the organization, and shared ones that raised issues on its main branches -->
-  <select id="selectCustomRulesForOrganization" parameterType="map" resultType="org.sonar.db.rule.CustomRuleDto">
-    select
+  <sql id="customRuleColumns">
       r.uuid as uuid,
       r.plugin_name as repository,
       r.plugin_rule_key as ruleKey,
@@ -841,23 +839,39 @@
       r.created_at as createdAt,
       t.plugin_name as templateRepository,
       t.plugin_rule_key as templateKey
+  </sql>
+
+  <!-- custom rules of the organization: the shared ones that raised issues on its main branches are read by uuid, from the
+       issue counts, rather than with a subquery that read every issue of the organization -->
+  <select id="selectCustomRulesOfOrganization" parameterType="map" resultType="org.sonar.db.rule.CustomRuleDto">
+    select <include refid="customRuleColumns"/>
     from rules r
     inner join rules t on t.uuid = r.template_uuid
     where
       r.status &lt;&gt; 'REMOVED'
-      and (
-        r.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
-        <!-- the organization's issues are read once, not once per custom rule of the instance -->
-        or r.uuid in (
-          select i.rule_uuid
-          from issues i
-          inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
-          inner join projects p on p.uuid = pb.project_uuid
-          inner join rules ir on ir.uuid = i.rule_uuid and ir.template_uuid is not null
-          where p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
-        )
-      )
-    order by r.name, r.uuid
+      and r.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+  </select>
+
+  <!-- every custom rule that can raise issues in the organization: its own, and the shared ones (of no organization) -->
+  <select id="selectCustomRuleUuidsVisibleToOrganization" parameterType="map" resultType="string">
+    select r.uuid
+    from rules r
+    where
+      r.template_uuid is not null
+      and r.status &lt;&gt; 'REMOVED'
+      and (r.organization_uuid is null or r.organization_uuid = #{organizationUuid,jdbcType=VARCHAR})
+  </select>
+
+  <select id="selectCustomRulesByUuids" parameterType="map" resultType="org.sonar.db.rule.CustomRuleDto">
+    select <include refid="customRuleColumns"/>
+    from rules r
+    inner join rules t on t.uuid = r.template_uuid
+    where
+      r.status &lt;&gt; 'REMOVED'
+      and r.uuid in
+      <foreach collection="uuids" open="(" close=")" item="uuid" separator=",">
+        #{uuid,jdbcType=VARCHAR}
+      </foreach>
   </select>
 
 </mapper>

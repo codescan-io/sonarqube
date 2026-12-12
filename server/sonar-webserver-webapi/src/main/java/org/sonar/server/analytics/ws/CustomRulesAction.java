@@ -23,10 +23,14 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import org.sonar.api.rule.Severity;
 import org.sonar.api.server.ws.Request;
 import org.sonar.api.server.ws.Response;
@@ -54,6 +58,10 @@ import static org.sonar.server.analytics.ws.AnalyticsWsSupport.PARAM_ORGANIZATIO
  */
 public class CustomRulesAction implements AnalyticsWsAction {
 
+  static final String PARAM_INCLUDE = "include";
+  static final String COUNTS = "counts";
+  static final String TIMELINE = "timeline";
+
   static final String PARAM_INTERVAL = "interval";
 
   private final DbClient dbClient;
@@ -80,7 +88,14 @@ public class CustomRulesAction implements AnalyticsWsAction {
       .setResponseExample(getClass().getResource("custom_rules-example.json"))
       .setHandler(this);
     AnalyticsWsSupport.defineOrganizationParam(action);
-    AnalyticsPeriodParams.define(action);
+    AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to count only the issues of its main branch. The organization's custom rules are still all listed.");
+    AnalyticsPeriodParams.define(action, false);
+    action.createParam(PARAM_INCLUDE)
+      .setDescription("What to return for each rule: '" + COUNTS + "', its issues whatever the period, and '" + TIMELINE + "', the " +
+        "issues it raised and closed over the period, which needs 'from'. Asked apart, a change of period need not count the issues again.")
+      .setPossibleValues(COUNTS, TIMELINE)
+      .setDefaultValue(COUNTS + "," + TIMELINE)
+      .setSince("10.8");
     action.createParam(PARAM_INTERVAL)
       .setDescription("Size of the buckets")
       .setPossibleValues("day", "week")
@@ -91,47 +106,88 @@ public class CustomRulesAction implements AnalyticsWsAction {
   public void handle(Request request, Response response) throws Exception {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
-      Interval interval = Interval.valueOf(request.mandatoryParam(PARAM_INTERVAL).toUpperCase(Locale.ENGLISH));
-      AnalyticsPeriod period = AnalyticsPeriodParams.parse(request, interval, system2.now());
-      int buckets = period.bucketStarts().size();
-
-      Map<String, RuleStats> stats = new HashMap<>();
-      for (CustomRuleDto rule : dbClient.ruleDao().selectCustomRulesForOrganization(dbSession, organization.getUuid())) {
-        stats.put(rule.getUuid(), new RuleStats(rule, buckets));
+      String projectUuid = support.checkProjectUuid(dbSession, organization, request);
+      Set<String> include = new HashSet<>(request.mandatoryParamAsStrings(PARAM_INCLUDE));
+      boolean withCounts = include.contains(COUNTS);
+      AnalyticsPeriod period = null;
+      if (include.contains(TIMELINE)) {
+        Interval interval = Interval.valueOf(request.mandatoryParam(PARAM_INTERVAL).toUpperCase(Locale.ENGLISH));
+        period = AnalyticsPeriodParams.parse(request, interval, system2.now());
       }
-      for (IssueGroupCountDto count : dbClient.issueDao().countCustomRuleIssuesForOrganization(dbSession, organization.getUuid())) {
+      int buckets = period == null ? 0 : period.bucketStarts().size();
+
+      // the custom rules that can raise issues here are few: the issues are read from them, never from every issue of the organization
+      List<String> ruleUuids = dbClient.ruleDao().selectCustomRuleUuidsVisibleToOrganization(dbSession, organization.getUuid());
+      List<IssueGroupCountDto> counts = withCounts && !ruleUuids.isEmpty()
+        ? dbClient.issueDao().countCustomRuleIssuesForOrganization(dbSession, organization.getUuid(), projectUuid, ruleUuids)
+        : List.of();
+      Map<String, int[][]> timelines = new HashMap<>();
+      if (period != null && !ruleUuids.isEmpty()) {
+        AnalyticsPeriod scrolled = period;
+        dbClient.issueDao().scrollCustomRuleIssuesForOrganization(dbSession, organization.getUuid(), projectUuid, period.startMs(),
+          period.endMs(), context -> {
+            AnalyticsIssueDto issue = context.getResultObject();
+            int[][] timeline = timelines.computeIfAbsent(issue.getRuleUuid(), uuid -> new int[2][buckets]);
+            addDates(scrolled, timeline, issue);
+          });
+      }
+
+      // the organization's own rules, and the shared ones that raised issues here, in the counts or over the period
+      Set<String> rulesWithIssues = counts.stream().map(IssueGroupCountDto::getGroupKey).collect(Collectors.toSet());
+      rulesWithIssues.addAll(timelines.keySet());
+      Map<String, RuleStats> stats = new HashMap<>();
+      for (CustomRuleDto rule : dbClient.ruleDao().selectCustomRulesForOrganization(dbSession, organization.getUuid(), rulesWithIssues)) {
+        stats.put(rule.getUuid(), new RuleStats(rule, timelines.getOrDefault(rule.getUuid(), new int[2][buckets])));
+      }
+      for (IssueGroupCountDto count : counts) {
         RuleStats rule = stats.get(count.getGroupKey());
         if (rule != null) {
           rule.add(count);
         }
       }
-      dbClient.issueDao().scrollCustomRuleIssuesForOrganization(dbSession, organization.getUuid(), period.startMs(), period.endMs(),
-        context -> {
-          AnalyticsIssueDto issue = context.getResultObject();
-          RuleStats rule = stats.get(issue.getRuleUuid());
-          if (rule != null) {
-            rule.addDates(period, issue);
-          }
-        });
 
       List<RuleStats> sorted = new ArrayList<>(stats.values());
       sorted.sort(Comparator.comparingLong((RuleStats r) -> r.open).reversed()
-        .thenComparing(Comparator.comparingLong((RuleStats r) -> r.total).reversed()));
-      List<LocalDate> starts = period.bucketStarts();
+        .thenComparing(Comparator.comparingLong((RuleStats r) -> r.total).reversed())
+        .thenComparing(r -> r.rule.getName(), Comparator.nullsFirst(Comparator.naturalOrder())));
+      writeResponse(response, period, sorted, withCounts);
+    }
+  }
 
-      try (JsonWriter json = response.newJsonWriter()) {
-        json.beginObject();
+  private static void writeResponse(Response response, @Nullable AnalyticsPeriod period, List<RuleStats> rules, boolean withCounts) {
+    try (JsonWriter json = response.newJsonWriter()) {
+      json.beginObject();
+      if (period != null) {
         json.name("period").beginObject()
           .prop("from", period.from().toString())
           .prop("to", period.to().toString())
           .prop("timeZone", period.zone().getId())
           .prop(PARAM_INTERVAL, period.interval().name().toLowerCase(Locale.ENGLISH))
           .endObject();
-        json.name("rules").beginArray();
-        for (RuleStats rule : sorted) {
-          rule.write(json, starts);
-        }
-        json.endArray().endObject();
+      }
+      List<LocalDate> starts = period == null ? null : period.bucketStarts();
+      json.name("rules").beginArray();
+      for (RuleStats rule : rules) {
+        rule.write(json, withCounts, starts);
+      }
+      json.endArray().endObject();
+    }
+  }
+
+  /** Counts an issue in the bucket of its creation, and of its closing when it was fixed, among the buckets of the period. */
+  private static void addDates(AnalyticsPeriod period, int[][] timeline, AnalyticsIssueDto issue) {
+    increment(period, timeline[0], issue.getCreationDate());
+    String resolution = issue.getResolution();
+    if (RESOLUTION_FIXED.equals(resolution) || RESOLUTION_REMOVED.equals(resolution)) {
+      increment(period, timeline[1], issue.getCloseDate());
+    }
+  }
+
+  private static void increment(AnalyticsPeriod period, int[] buckets, @Nullable Long date) {
+    if (date != null && date >= period.startMs() && date < period.endMs()) {
+      int index = period.bucketIndex(date);
+      if (index >= 0 && index < buckets.length) {
+        buckets[index]++;
       }
     }
   }
@@ -147,10 +203,10 @@ public class CustomRulesAction implements AnalyticsWsAction {
     private long falsePositive;
     private long fixed;
 
-    RuleStats(CustomRuleDto rule, int buckets) {
+    RuleStats(CustomRuleDto rule, int[][] timeline) {
       this.rule = rule;
-      this.introduced = new int[buckets];
-      this.closed = new int[buckets];
+      this.introduced = timeline[0];
+      this.closed = timeline[1];
     }
 
     void add(IssueGroupCountDto count) {
@@ -171,24 +227,7 @@ public class CustomRulesAction implements AnalyticsWsAction {
       }
     }
 
-    void addDates(AnalyticsPeriod period, AnalyticsIssueDto issue) {
-      increment(period, introduced, issue.getCreationDate());
-      String resolution = issue.getResolution();
-      if (RESOLUTION_FIXED.equals(resolution) || RESOLUTION_REMOVED.equals(resolution)) {
-        increment(period, closed, issue.getCloseDate());
-      }
-    }
-
-    private static void increment(AnalyticsPeriod period, int[] buckets, Long date) {
-      if (date != null && date >= period.startMs() && date < period.endMs()) {
-        int index = period.bucketIndex(date);
-        if (index >= 0 && index < buckets.length) {
-          buckets[index]++;
-        }
-      }
-    }
-
-    void write(JsonWriter json, List<LocalDate> starts) {
+    void write(JsonWriter json, boolean withCounts, @Nullable List<LocalDate> starts) {
       Integer priority = rule.getPriority();
       json.beginObject()
         .prop("key", rule.getRepository() + ":" + rule.getRuleKey())
@@ -201,6 +240,16 @@ public class CustomRulesAction implements AnalyticsWsAction {
       if (rule.getCreatedAt() != null) {
         json.prop("createdAt", formatDateTime(rule.getCreatedAt()));
       }
+      if (withCounts) {
+        writeCounts(json);
+      }
+      if (starts != null) {
+        writeTimeline(json, starts);
+      }
+      json.endObject();
+    }
+
+    private void writeCounts(JsonWriter json) {
       json.name("issues").beginObject()
         .prop("total", total)
         .prop("open", open)
@@ -213,6 +262,9 @@ public class CustomRulesAction implements AnalyticsWsAction {
       if (total > 0) {
         json.prop("dismissalRate", (double) (accepted + falsePositive) / total);
       }
+    }
+
+    private void writeTimeline(JsonWriter json, List<LocalDate> starts) {
       int introducedTotal = 0;
       int closedTotal = 0;
       json.name("timeline").beginArray();
@@ -227,8 +279,7 @@ public class CustomRulesAction implements AnalyticsWsAction {
       }
       json.endArray()
         .prop("introduced", introducedTotal)
-        .prop("closed", closedTotal)
-        .endObject();
+        .prop("closed", closedTotal);
     }
   }
 }

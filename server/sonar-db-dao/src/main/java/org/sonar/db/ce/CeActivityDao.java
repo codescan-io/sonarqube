@@ -72,11 +72,12 @@ public class CeActivityDao implements Dao {
 
   /**
    * Streams the tasks of every project of the organization submitted in [{@code fromSubmittedAt}, {@code toSubmittedAt}),
-   * so callers can aggregate them without loading the whole period in memory.
+   * so callers can aggregate them without loading the whole period in memory; only those of one project when {@code projectUuid}
+   * is set.
    */
-  public void scrollForOrganizationAnalytics(DbSession dbSession, String organizationUuid, long fromSubmittedAt, long toSubmittedAt,
-    ResultHandler<CeActivityAnalyticsDto> handler) {
-    mapper(dbSession).scrollForOrganizationAnalytics(organizationUuid, fromSubmittedAt, toSubmittedAt, handler);
+  public void scrollForOrganizationAnalytics(DbSession dbSession, String organizationUuid, @Nullable String projectUuid, long fromSubmittedAt,
+    long toSubmittedAt, ResultHandler<CeActivityAnalyticsDto> handler) {
+    mapper(dbSession).scrollForOrganizationAnalytics(organizationUuid, projectUuid, fromSubmittedAt, toSubmittedAt, handler);
   }
 
   public List<AnalyticsTaskDto> selectForOrganizationAnalytics(DbSession dbSession, AnalyticsTaskQuery query, Pagination pagination) {
@@ -95,24 +96,29 @@ public class CeActivityDao implements Dao {
     return mapper(dbSession).selectCurrentStatusesForOrganization(organizationUuid);
   }
 
-  /** Projects of the organization with at least one analysis submitted in the period, most analyzed first. */
-  public List<AnalyticsProjectActivityDto> selectAnalyzedProjects(DbSession dbSession, String organizationUuid, long fromSubmittedAt,
-    long toSubmittedAt, Pagination pagination) {
-    return mapper(dbSession).selectAnalyzedProjects(organizationUuid, fromSubmittedAt, toSubmittedAt, pagination);
+  /**
+   * Projects of the organization with at least one analysis submitted in the period, most analyzed first; only the project
+   * {@code projectUuid} when it is set.
+   */
+  public List<AnalyticsProjectActivityDto> selectAnalyzedProjects(DbSession dbSession, String organizationUuid, @Nullable String projectUuid,
+    long fromSubmittedAt, long toSubmittedAt, Pagination pagination) {
+    return mapper(dbSession).selectAnalyzedProjects(organizationUuid, projectUuid, fromSubmittedAt, toSubmittedAt, pagination);
   }
 
-  public int countAnalyzedProjects(DbSession dbSession, String organizationUuid, long fromSubmittedAt, long toSubmittedAt) {
-    return mapper(dbSession).countAnalyzedProjects(organizationUuid, fromSubmittedAt, toSubmittedAt);
+  public int countAnalyzedProjects(DbSession dbSession, String organizationUuid, @Nullable String projectUuid, long fromSubmittedAt,
+    long toSubmittedAt) {
+    return mapper(dbSession).countAnalyzedProjects(organizationUuid, projectUuid, fromSubmittedAt, toSubmittedAt);
   }
 
-  /** Projects of the organization with no analysis submitted in the period, by key. */
-  public List<AnalyticsProjectActivityDto> selectNotAnalyzedProjects(DbSession dbSession, String organizationUuid, long fromSubmittedAt,
-    long toSubmittedAt, Pagination pagination) {
-    return mapper(dbSession).selectNotAnalyzedProjects(organizationUuid, fromSubmittedAt, toSubmittedAt, pagination);
+  /** Projects of the organization with no analysis submitted in the period, by key; only the project {@code projectUuid} when it is set. */
+  public List<AnalyticsProjectActivityDto> selectNotAnalyzedProjects(DbSession dbSession, String organizationUuid, @Nullable String projectUuid,
+    long fromSubmittedAt, long toSubmittedAt, Pagination pagination) {
+    return mapper(dbSession).selectNotAnalyzedProjects(organizationUuid, projectUuid, fromSubmittedAt, toSubmittedAt, pagination);
   }
 
-  public int countNotAnalyzedProjects(DbSession dbSession, String organizationUuid, long fromSubmittedAt, long toSubmittedAt) {
-    return mapper(dbSession).countNotAnalyzedProjects(organizationUuid, fromSubmittedAt, toSubmittedAt);
+  public int countNotAnalyzedProjects(DbSession dbSession, String organizationUuid, @Nullable String projectUuid, long fromSubmittedAt,
+    long toSubmittedAt) {
+    return mapper(dbSession).countNotAnalyzedProjects(organizationUuid, projectUuid, fromSubmittedAt, toSubmittedAt);
   }
 
   public void deleteByUuids(DbSession dbSession, Set<String> uuids) {

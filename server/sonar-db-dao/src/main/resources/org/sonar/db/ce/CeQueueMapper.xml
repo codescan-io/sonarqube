@@ -402,6 +402,9 @@
     inner join projects p on p.uuid = cq.entity_uuid
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and cq.entity_uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
     group by cq.status
   </select>
 
@@ -434,6 +437,9 @@
     left outer join project_branches pb on pb.uuid = cq.component_uuid
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and cq.entity_uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
     order by case when cq.status = 'IN_PROGRESS' then 0 else 1 end, cq.created_at, cq.uuid
     <include refid="org.sonar.db.common.Common.pagination"/>
   </select>

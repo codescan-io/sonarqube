@@ -20,26 +20,17 @@
 
 import styled from '@emotion/styled';
 import {
-  Button,
-  ButtonSize,
+  ButtonIcon,
   ButtonVariety,
+  IconOverview,
   IconTriangleDown,
   IconTriangleUp,
-  LinkHighlight,
   LinkStandalone,
   Text,
 } from '@sonarsource/echoes-react';
 import { orderBy } from 'lodash';
 import * as React from 'react';
-import {
-  ContentCell,
-  InputSearch,
-  Link,
-  NumericalCell,
-  QualityGateIndicator,
-  Table,
-  TableRow,
-} from '~design-system';
+import { ContentCell, InputSearch, Table, TableRow } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { getComponentIssuesUrl } from '~sonar-aligned/helpers/urls';
 import { MetricType } from '~sonar-aligned/types/metrics';
@@ -47,7 +38,6 @@ import DateTimeFormatter from '../../../components/intl/DateTimeFormatter';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { getProjectUrl } from '../../../helpers/urls';
 import { TaskStatuses } from '../../../types/tasks';
-import TaskStatus from '../../background-tasks/components/TaskStatus';
 import { CsvTable, exportFileName } from '../csv';
 import { useIsReport } from '../report';
 import {
@@ -58,6 +48,9 @@ import {
   IssueMatrix,
   countIssues,
 } from '../utils';
+import ChartCard from './charts/ChartCard';
+import { STATUS_COLORS } from './charts/colors';
+import { TaskStatusIcon } from './charts/taskStatus';
 import ExportCsvButton from './ExportCsvButton';
 import Pagination, { PAGE_SIZES } from './Pagination';
 
@@ -73,11 +66,12 @@ interface Props {
 
 type SortKey = 'name' | 'status' | 'issues' | 'analysisDate';
 
-const STATUS_INDICATOR = {
-  [AnalysisStatus.Passed]: 'OK',
-  [AnalysisStatus.Failed]: 'ERROR',
-  [AnalysisStatus.NotAvailable]: 'NONE',
-} as const;
+/** Quality gate colours: the ones the quality gate donut above the table uses. */
+const STATUS_COLOR = {
+  [AnalysisStatus.Passed]: STATUS_COLORS.success,
+  [AnalysisStatus.Failed]: STATUS_COLORS.danger,
+  [AnalysisStatus.NotAvailable]: STATUS_COLORS.neutral,
+};
 
 const STATUS_ORDER = {
   [AnalysisStatus.Failed]: 0,
@@ -85,8 +79,9 @@ const STATUS_ORDER = {
   [AnalysisStatus.NotAvailable]: 2,
 };
 
-// Project | Analysis Status | Issue Type | Background Tasks | Last Analysis | Total Issues
-const COLUMN_WIDTHS = ['21%', '13%', '25%', '14%', '16%', '11%'];
+// Project | Scorecard | Analysis Status | Bugs | Code Smells | Vulnerabilities | Background Tasks | Last Analysis |
+// Total Issues
+const COLUMN_WIDTHS = ['20%', '8%', '10%', '7%', '10%', '11%', '11%', '14%', '9%'];
 const NO_VALUE = '-';
 // The report lists the projects with the most open issues, not every project of a large organization.
 const REPORT_ROWS = 100;
@@ -183,9 +178,8 @@ export default function AnalyticsTable(props: Readonly<Props>) {
   );
 
   return (
-    <section>
-      <div className="sw-flex sw-items-center sw-justify-between sw-gap-4 sw-mb-3">
-        <h3 className="sw-heading-sm">{translate('analytics.table.title')}</h3>
+    <ChartCard
+      action={
         <div className="sw-flex sw-items-center sw-gap-4">
           <Text isSubdued>{countLabel(isReport, rows.length)}</Text>
           {!isReport && (
@@ -201,35 +195,46 @@ export default function AnalyticsTable(props: Readonly<Props>) {
             getTable={() => projectsTable(rows, matrices, filters, taskStatuses)}
           />
         </div>
-      </div>
-
+      }
+      loading={loading}
+      title={translate('analytics.table.title')}
+    >
       {rows.length === 0 ? (
         <Text as="p" className="sw-my-4" isSubdued>
           {translate('no_results')}
         </Text>
       ) : (
-        <div className={loading ? 'sw-opacity-50' : undefined}>
+        <div>
           <Table
+            className="sw-table-fixed"
             columnCount={COLUMN_WIDTHS.length}
             columnWidths={COLUMN_WIDTHS}
             header={
               <TableRow>
                 <ContentCell>{header('name', translate('analytics.table.project'))}</ContentCell>
-                <ContentCell className="sw-whitespace-nowrap">
+                <ContentCell className="sw-justify-center sw-text-center">
+                  {translate('analytics.scorecard.button')}
+                </ContentCell>
+                <ContentCell className="sw-justify-center sw-text-center sw-whitespace-nowrap">
                   {header('status', translate('analytics.table.analysis_status'))}
                 </ContentCell>
-                <ContentCell className="sw-whitespace-nowrap">
-                  {translate('analytics.table.issue_type')}
-                </ContentCell>
-                <ContentCell className="sw-whitespace-nowrap">
+                {ISSUE_TYPES.map((type) => (
+                  <ContentCell
+                    className="sw-justify-center sw-text-center sw-whitespace-nowrap"
+                    key={type}
+                  >
+                    {translate('issue.type', type, 'plural')}
+                  </ContentCell>
+                ))}
+                <ContentCell className="sw-justify-center sw-text-center sw-whitespace-nowrap">
                   {translate('background_tasks.page')}
                 </ContentCell>
-                <NumericalCell className="sw-whitespace-nowrap">
+                <ContentCell className="sw-justify-center sw-text-center sw-whitespace-nowrap">
                   {header('analysisDate', translate('analytics.table.last_analysis'))}
-                </NumericalCell>
-                <NumericalCell className="sw-whitespace-nowrap">
+                </ContentCell>
+                <ContentCell className="sw-justify-center sw-text-center sw-whitespace-nowrap">
                   {header('issues', translate('analytics.table.total_issues'))}
-                </NumericalCell>
+                </ContentCell>
               </TableRow>
             }
           >
@@ -254,7 +259,7 @@ export default function AnalyticsTable(props: Readonly<Props>) {
         pageSize={paging.pageSize}
         total={rows.length}
       />
-    </section>
+    </ChartCard>
   );
 }
 
@@ -292,78 +297,90 @@ function ProjectRow({
   return (
     <TableRow>
       <ContentCell>
-        <span className="sw-flex sw-items-center sw-gap-2 sw-min-w-0">
-          <Link className="sw-truncate" to={getProjectUrl(project.key)}>
+        <span className="sw-flex sw-min-w-0">
+          <LinkStandalone
+            className="sw-truncate"
+            title={project.name}
+            to={getProjectUrl(project.key)}
+          >
             {project.name}
-          </Link>
-          {!isReport && (
-            <Button
-              onClick={() => onOpenScorecard(project)}
-              size={ButtonSize.Medium}
-              variety={ButtonVariety.DefaultGhost}
-            >
-              {translate('analytics.scorecard.button')}
-            </Button>
-          )}
+          </LinkStandalone>
         </span>
       </ContentCell>
-      <ContentCell className="sw-whitespace-nowrap">
-        <QualityGateIndicator
-          className="sw-mr-2"
-          size="sm"
-          status={STATUS_INDICATOR[project.status]}
-        />
+      <ContentCell className="sw-justify-center sw-text-center">
+        {isReport ? (
+          NO_VALUE
+        ) : (
+          <ButtonIcon
+            Icon={IconOverview}
+            ariaLabel={translateWithParameters('analytics.scorecard.title', project.name)}
+            onClick={() => onOpenScorecard(project)}
+            tooltipContent={translateWithParameters('analytics.scorecard.title', project.name)}
+            variety={ButtonVariety.DefaultGhost}
+          />
+        )}
+      </ContentCell>
+      <ContentCell className="sw-justify-center sw-text-center sw-whitespace-nowrap sw-gap-2">
+        <StatusDot aria-hidden style={{ backgroundColor: STATUS_COLOR[project.status] }} />
         {translate('analytics.status', project.status)}
       </ContentCell>
-      <ContentCell className="sw-whitespace-nowrap sw-gap-4">
-        <IssueTypes filters={filters} matrix={matrix} projectKey={project.key} />
+      {ISSUE_TYPES.map((type) => (
+        <ContentCell className="sw-justify-center sw-text-center" key={type}>
+          <IssueCount filters={filters} matrix={matrix} projectKey={project.key} type={type} />
+        </ContentCell>
+      ))}
+      <ContentCell className="sw-justify-center sw-text-center sw-whitespace-nowrap sw-gap-1">
+        {taskStatus ? (
+          <>
+            <TaskStatusIcon status={taskStatus} />
+            {translate('background_task.status', taskStatus)}
+          </>
+        ) : (
+          NO_VALUE
+        )}
       </ContentCell>
-      {taskStatus ? <TaskStatus status={taskStatus} /> : <ContentCell>{NO_VALUE}</ContentCell>}
-      <NumericalCell className="sw-whitespace-nowrap">
+      <ContentCell className="sw-justify-center sw-text-center sw-whitespace-nowrap">
         {project.analysisDate ? <DateTimeFormatter date={project.analysisDate} short /> : NO_VALUE}
-      </NumericalCell>
-      <NumericalCell className="sw-typo-semibold">
+      </ContentCell>
+      <ContentCell className="sw-justify-center sw-text-center sw-typo-semibold">
         {formatMeasure(countIssues(matrix, filters), MetricType.Integer)}
-      </NumericalCell>
+      </ContentCell>
     </TableRow>
   );
 }
 
-/** The open issues of a project by type, each linking to them; a dash when there are none. */
-function IssueTypes({
+/**
+ * A project's open issues of one type, linking to them; a dash when the type filter leaves it out, and a plain 0 when
+ * there are none.
+ */
+function IssueCount({
   filters,
   matrix,
   projectKey,
-}: Readonly<{ filters: AnalyticsFilterState; matrix?: IssueMatrix; projectKey: string }>) {
-  const types = ISSUE_TYPES.filter(
-    (type) =>
-      (!filters.type || filters.type === type) &&
-      countIssues(matrix, { type, severity: filters.severity }) > 0,
-  );
-  if (types.length === 0) {
-    return <>{NO_VALUE}</>;
+  type,
+}: Readonly<{
+  filters: AnalyticsFilterState;
+  matrix?: IssueMatrix;
+  projectKey: string;
+  type: (typeof ISSUE_TYPES)[number];
+}>) {
+  if (filters.type && filters.type !== type) {
+    return <Text isSubdued>{NO_VALUE}</Text>;
+  }
+  const count = countIssues(matrix, { type, severity: filters.severity });
+  if (count === 0) {
+    return <Text isSubdued>0</Text>;
   }
   return (
-    <>
-      {types.map((type) => (
-        <span className="sw-flex sw-items-center sw-gap-1" key={type}>
-          <Text isSubdued>{translate('issue.type', type, 'plural')}</Text>
-          <LinkStandalone
-            highlight={LinkHighlight.CurrentColor}
-            to={getComponentIssuesUrl(projectKey, {
-              resolved: 'false',
-              types: type,
-              severities: filters.severity,
-            })}
-          >
-            {formatMeasure(
-              countIssues(matrix, { type, severity: filters.severity }),
-              MetricType.Integer,
-            )}
-          </LinkStandalone>
-        </span>
-      ))}
-    </>
+    <LinkStandalone
+      to={getComponentIssuesUrl(projectKey, {
+        resolved: 'false',
+        types: type,
+        severities: filters.severity,
+      })}
+    >
+      {formatMeasure(count, MetricType.Integer)}
+    </LinkStandalone>
   );
 }
 
@@ -415,3 +432,11 @@ function projectsTable(
     ]),
   };
 }
+
+/** A project's quality gate, as a dot in its status colour. */
+const StatusDot = styled.span`
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+`;

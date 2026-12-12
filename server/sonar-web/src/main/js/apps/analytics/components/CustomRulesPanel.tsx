@@ -26,9 +26,10 @@ import { MetricType } from '~sonar-aligned/types/metrics';
 import { CustomRuleStats, getCustomRules } from '../../../api/analytics';
 import { parseDate } from '../../../helpers/dates';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
-import { getOrgIssuesUrl } from '../../../helpers/urls';
 import { exportFileName } from '../csv';
 import { TUNING_DISMISSAL_RATE, customRulesTable, needsTuning } from '../governance';
+import { usePeriodEnd } from '../period';
+import { scopeParam, useProjectScope, useScopedIssuesUrl } from '../projectScope';
 import { periodRequest, useLoaded } from '../useLoaded';
 import { SEVERITIES } from '../utils';
 import ChartCard from './charts/ChartCard';
@@ -48,9 +49,11 @@ export default function CustomRulesPanel({
   organization,
   period,
 }: Readonly<{ organization: string; period: number }>) {
+  const project = useProjectScope();
+  const end = usePeriodEnd();
   const { data, error, loading, reload } = useLoaded(
-    () => getCustomRules({ organization, ...periodRequest(period) }),
-    [organization, period],
+    () => getCustomRules({ organization, ...periodRequest(period, end), ...scopeParam(project) }),
+    [organization, period, end, project],
   );
 
   if (data === undefined) {
@@ -108,9 +111,11 @@ function RulesTable({
   organization,
   rules,
 }: Readonly<{ organization: string; rules: CustomRuleStats[] }>) {
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
   return (
     <Table
+      className="sw-table-fixed"
       columnCount={COLUMNS.length}
       columnWidths={COLUMNS}
       header={
@@ -130,7 +135,10 @@ function RulesTable({
           <ContentCell>
             <span className="sw-flex sw-flex-col sw-min-w-0">
               <span className="sw-flex sw-items-center sw-gap-2">
-                <span className="sw-truncate" title={rule.key}>
+                <span
+                  className="sw-truncate"
+                  title={rule.name ? `${rule.name} (${rule.key})` : rule.key}
+                >
                   {rule.name ?? rule.key}
                 </span>
                 {needsTuning(rule) && (
@@ -147,7 +155,7 @@ function RulesTable({
           <NumericalCell>
             {rule.issues.open > 0 ? (
               <LinkStandalone
-                to={getOrgIssuesUrl(
+                to={scopedIssuesUrl(
                   { issueStatuses: 'OPEN,CONFIRMED', rules: rule.key },
                   organization,
                 )}

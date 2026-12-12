@@ -28,10 +28,11 @@ import { MetricType } from '~sonar-aligned/types/metrics';
 import { QualityTrendPoint, TypeSeverityCounts } from '../../../api/analytics';
 import { parseDate } from '../../../helpers/dates';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
-import { getOrgIssuesUrl } from '../../../helpers/urls';
+import { getOrgIssuesUrl, getProjectSecurityHotspots } from '../../../helpers/urls';
 import { exportFileName } from '../csv';
 import { REPORT_ISSUE_TYPES, countOf, matrixTable } from '../governance';
 import { fromFirstAnalysis } from '../period';
+import { issuesQueryInScope, useProjectScope } from '../projectScope';
 import { useIsReport } from '../report';
 import { SEVERITIES } from '../utils';
 import BarList from './charts/BarList';
@@ -39,6 +40,7 @@ import ChartCard from './charts/ChartCard';
 import { HOTSPOT_COLOR, ISSUE_TYPE_COLORS, SEVERITY_COLORS } from './charts/colors';
 import Heatmap from './charts/Heatmap';
 import LineTimeline from './charts/LineTimeline';
+import CompactToggle from './CompactToggle';
 import ExportCsvButton from './ExportCsvButton';
 
 interface Props {
@@ -81,22 +83,34 @@ export default function FindingsBreakdown({
   );
 }
 
-function issuesUrl(organization: string, type?: string, severity?: string) {
+const HOTSPOT = 'SECURITY_HOTSPOT';
+
+function issuesUrl(organization: string, project?: string, type?: string, severity?: string) {
   return getOrgIssuesUrl(
-    { issueStatuses: 'OPEN,CONFIRMED', types: type, severities: severity },
+    issuesQueryInScope(
+      { issueStatuses: 'OPEN,CONFIRMED', types: type, severities: severity },
+      project,
+    ),
     organization,
   );
 }
 
-/** Opens the issues of a type and severity; hotspots are reviewed on their own page, not the issues page. */
+/**
+ * Opens the issues of a type and severity. Hotspots are reviewed on a project's own page, not the issues page: with the
+ * page scoped to a project they open its hotspots, which have no severity to filter on; across every project there is no
+ * page to open.
+ */
 function openIssues(
   navigate: ReturnType<typeof useNavigate>,
   organization: string,
+  project: string | undefined,
   type?: string,
   severity?: string,
 ) {
-  if (type !== 'SECURITY_HOTSPOT') {
-    navigate(issuesUrl(organization, type, severity));
+  if (type !== HOTSPOT) {
+    navigate(issuesUrl(organization, project, type, severity));
+  } else if (project !== undefined) {
+    navigate(getProjectSecurityHotspots(project));
   }
 }
 
@@ -159,21 +173,23 @@ function DrillDownToggle({
   onChange,
 }: Readonly<{ mode: DrillDown; onChange: (value: DrillDown) => void }>) {
   return (
-    <ToggleButton
-      label={translate('analytics.governance.security.drill_down')}
-      onChange={onChange}
-      options={[
-        {
-          label: translate('analytics.governance.security.by_severity'),
-          value: DrillDown.SeverityFirst,
-        },
-        {
-          label: translate('analytics.governance.security.by_type'),
-          value: DrillDown.TypeFirst,
-        },
-      ]}
-      value={mode}
-    />
+    <CompactToggle>
+      <ToggleButton
+        label={translate('analytics.governance.security.drill_down')}
+        onChange={onChange}
+        options={[
+          {
+            label: translate('analytics.governance.security.by_severity.short'),
+            value: DrillDown.SeverityFirst,
+          },
+          {
+            label: translate('analytics.governance.security.by_type.short'),
+            value: DrillDown.TypeFirst,
+          },
+        ]}
+        value={mode}
+      />
+    </CompactToggle>
   );
 }
 
@@ -198,6 +214,7 @@ function DrillDownCharts({
   return (
     <>
       <ChartCard
+        asOfToday
         action={isReport ? undefined : <DrillDownToggle mode={mode} onChange={changeMode} />}
         className="sw-col-span-6"
         description={translate(
@@ -241,8 +258,10 @@ function BreakdownCard({
   severityFirst: boolean;
 }>) {
   const navigate = useNavigate();
+  const project = useProjectScope();
   return (
     <ChartCard
+      asOfToday
       className="sw-col-span-6"
       description={translate('analytics.governance.security.breakdown.description')}
       title={
@@ -260,7 +279,12 @@ function BreakdownCard({
         <BarList
           items={breakdownItems(matrix, severityFirst, current)}
           onSelect={(key) =>
-            openIssues(navigate, organization, ...breakdownPair(severityFirst, key, current))
+            openIssues(
+              navigate,
+              organization,
+              project,
+              ...breakdownPair(severityFirst, key, current),
+            )
           }
         />
       )}
@@ -273,10 +297,12 @@ function MatrixCard({
   organization,
 }: Readonly<{ matrix: TypeSeverityCounts; organization: string }>) {
   const navigate = useNavigate();
+  const project = useProjectScope();
   const table = () =>
     matrixTable(matrix, typeLabel, severityLabel, translate('analytics.governance.total'));
   return (
     <ChartCard
+      asOfToday
       action={
         <ExportCsvButton
           fileName={exportFileName('open-findings-by-type-and-severity', organization)}
@@ -289,7 +315,8 @@ function MatrixCard({
     >
       <Heatmap
         columns={SEVERITIES.map((severity) => ({ key: severity, label: severityLabel(severity) }))}
-        onSelect={(type, severity) => openIssues(navigate, organization, type, severity)}
+        isSelectable={(type) => type !== HOTSPOT || project !== undefined}
+        onSelect={(type, severity) => openIssues(navigate, organization, project, type, severity)}
         rows={REPORT_ISSUE_TYPES.map((type) => ({ key: type, label: typeLabel(type) }))}
         values={Object.fromEntries(
           REPORT_ISSUE_TYPES.map((type) => [

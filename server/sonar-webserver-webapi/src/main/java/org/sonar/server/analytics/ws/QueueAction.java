@@ -56,13 +56,15 @@ public class QueueAction implements AnalyticsWsAction {
       .setResponseExample(getClass().getResource("queue-example.json"))
       .setHandler(this);
     AnalyticsWsSupport.defineOrganizationParam(action);
+    AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to count only its tasks");
   }
 
   @Override
   public void handle(Request request, Response response) throws Exception {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
-      List<CeQueueStatusCount> counts = dbClient.ceQueueDao().countByStatusForOrganization(dbSession, organization.getUuid());
+      String projectUuid = support.checkProjectUuid(dbSession, organization, request);
+      List<CeQueueStatusCount> counts = dbClient.ceQueueDao().countByStatusForOrganization(dbSession, organization.getUuid(), projectUuid);
 
       int pending = 0;
       int inProgress = 0;

@@ -18,6 +18,7 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { useTheme } from '@emotion/react';
 import {
   Button,
   DropdownMenu,
@@ -35,6 +36,7 @@ import {
   ToggleButton,
   getTabId,
   getTabPanelId,
+  themeColor,
 } from '~design-system';
 import NotFound from '../../../app/components/NotFound';
 import handleRequiredAuthorization from '../../../app/utils/handleRequiredAuthorization';
@@ -42,7 +44,17 @@ import { translate } from '../../../helpers/l10n';
 import { Organization } from '../../../types/types';
 import { withOrganizationContext } from '../../organizations/OrganizationContext';
 import { REPORT_GROUPS } from '../governance';
-import { ANALYTICS_PERIODS, AnalyticsPeriod, parsePeriod } from '../period';
+import {
+  ANALYTICS_PERIODS,
+  AnalyticsPeriod,
+  CustomRange,
+  FROM_PARAM,
+  PeriodEndContext,
+  TO_PARAM,
+  parsePeriod,
+  parseRange,
+} from '../period';
+import { PROJECT_PARAM, ProjectScopeContext } from '../projectScope';
 import {
   ANALYTICS_TABS,
   AnalyticsSection,
@@ -53,13 +65,21 @@ import {
   hasPeriod,
   sectionId,
 } from '../report';
-import { scrollBelowHeader, sectionScrollOffset } from '../scroll';
+import {
+  PERIOD_BAR_ID,
+  SECTION_GAP_PX,
+  scrollBelowHeader,
+  sectionScrollOffset,
+  useStickyTop,
+} from '../scroll';
 import useAnalyticsEnabled from '../useAnalyticsEnabled';
 import { canViewAnalytics } from '../utils';
 import AnalyticsReport, { tabContent } from './AnalyticsReport';
 import AnalyticsSidebar from './AnalyticsSidebar';
 import ExecutiveBrief from './ExecutiveBrief';
 import GovernanceDashboard from './GovernanceDashboard';
+import PeriodRangePicker from './PeriodRangePicker';
+import ProjectScopePicker from './ProjectScopePicker';
 import { NO_SCAN_SELECTION, ScanSelection } from './ScanComparisonPanel';
 
 const PAGE_ID = 'analytics-page';
@@ -141,6 +161,8 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
 }
 
 const PERIOD_PARAM = 'period';
+/** The period option that opens the calendar. */
+const CUSTOM = 'custom';
 // Links made before the governance reports joined the dashboard keep working.
 const LEGACY_TABS: Record<string, AnalyticsTab> = { reports: AnalyticsTab.Governance };
 
@@ -192,7 +214,14 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
   // The tab and the period live in the URL, so a link shows the same page.
   // The summary is the landing tab: the one-page overview first, the detail one click away.
   const tab = resolveTab(searchParams.get(TAB_PARAM) ?? '');
-  const period = parsePeriod(searchParams.get(PERIOD_PARAM));
+  // A picked range of dates wins over the last days up to today: its length is the period, and it ends on its own day.
+  const range = parseRange(searchParams.get(FROM_PARAM), searchParams.get(TO_PARAM));
+  const period = range?.days ?? parsePeriod(searchParams.get(PERIOD_PARAM));
+  const periodEnd = range?.end;
+  // The project every tab and section is scoped to, also in the URL; every project when absent.
+  const project = searchParams.get(PROJECT_PARAM) ?? undefined;
+  // Display name for the PDF cover and headers; the picker keeps it in sync with the key in the URL.
+  const [projectName, setProjectName] = React.useState<string>();
 
   const setParam = (key: string, value: string | undefined) =>
     setSearchParams(
@@ -210,6 +239,8 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
       (params) => {
         setOrDelete(params, TAB_PARAM, tabParam(value));
         setOrDelete(params, SECTION_PARAM, target);
+        // going to another tab or section starts again from every project
+        params.delete(PROJECT_PARAM);
         return params;
       },
       { replace: true },
@@ -218,7 +249,27 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
   };
   const changeTab = (value: AnalyticsTab) => navigate(value);
   useScrollToSection(section, scrollRequest);
-  const changePeriod = (value: AnalyticsPeriod) => setParam(PERIOD_PARAM, String(value));
+  const changePeriod = (value: AnalyticsPeriod) =>
+    setSearchParams(
+      (params) => {
+        params.set(PERIOD_PARAM, String(value));
+        params.delete(FROM_PARAM);
+        params.delete(TO_PARAM);
+        return params;
+      },
+      { replace: true },
+    );
+  const changeRange = (value: CustomRange) =>
+    setSearchParams(
+      (params) => {
+        params.delete(PERIOD_PARAM);
+        params.set(FROM_PARAM, value.start);
+        params.set(TO_PARAM, value.end);
+        return params;
+      },
+      { replace: true },
+    );
+  const changeProject = (value: string | undefined) => setParam(PROJECT_PARAM, value);
 
   const [report, setReport] = React.useState<ReportKind>();
   const closeReport = React.useCallback(() => setReport(undefined), []);
@@ -253,14 +304,21 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
           {report === undefined && <DownloadMenu onDownload={setReport} tab={tab} />}
         </header>
         {report !== undefined ? (
-          <AnalyticsReport
-            kind={report}
-            onDone={closeReport}
-            organization={organization.kee}
-            organizationName={organization.name}
-            period={period}
-            scan={scan}
-          />
+          <ProjectScopeContext.Provider value={project}>
+            <PeriodEndContext.Provider value={periodEnd}>
+              <AnalyticsReport
+                kind={report}
+                onDone={closeReport}
+                organization={organization.kee}
+                organizationName={organization.name}
+                period={period}
+                project={project}
+                projectName={project ? projectName : undefined}
+                scan={scan}
+                range={range}
+              />
+            </PeriodEndContext.Provider>
+          </ProjectScopeContext.Provider>
         ) : (
           <div className="sw-flex sw-items-start sw-gap-6">
             <AnalyticsSidebar
@@ -275,15 +333,31 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
               id={getTabPanelId(tab)}
               role="region"
             >
-              {hasPeriod(tab) && <PeriodPicker onChange={changePeriod} period={period} tab={tab} />}
-              <TabContent
-                onOpen={changeTab}
-                onScanChange={setScan}
+              <ScopeBar
+                onPeriodChange={changePeriod}
+                onProjectChange={changeProject}
+                onProjectName={setProjectName}
+                onRangeChange={changeRange}
                 organization={organization.kee}
                 period={period}
-                scan={scan}
+                project={project}
+                range={range}
                 tab={tab}
               />
+              <ProjectScopeContext.Provider value={project}>
+                <PeriodEndContext.Provider value={periodEnd}>
+                  {/* drawn again for another project or range, so every panel loads its data from scratch */}
+                  <TabContent
+                    key={`${project ?? ''}|${periodEnd ?? ''}`}
+                    onOpen={changeTab}
+                    onScanChange={setScan}
+                    organization={organization.kee}
+                    period={period}
+                    scan={scan}
+                    tab={tab}
+                  />
+                </PeriodEndContext.Provider>
+              </ProjectScopeContext.Provider>
             </div>
           </div>
         )}
@@ -327,29 +401,83 @@ function DownloadMenu({
   );
 }
 
-/** The period picker of a tab, with what the tab says about its period. */
-function PeriodPicker({
-  onChange,
+/** The page's scope: the project picker on every tab, and the period picker of a tab, with what it says about it. */
+function ScopeBar({
+  onPeriodChange,
+  onProjectChange,
+  onProjectName,
+  onRangeChange,
+  organization,
   period,
+  project,
+  range,
   tab,
 }: Readonly<{
-  onChange: (value: AnalyticsPeriod) => void;
-  period: AnalyticsPeriod;
+  onPeriodChange: (value: AnalyticsPeriod) => void;
+  onProjectChange: (value: string | undefined) => void;
+  onProjectName: (name: string | undefined) => void;
+  onRangeChange: (value: CustomRange) => void;
+  organization: string;
+  period: number;
+  project?: string;
+  range?: CustomRange;
   tab: AnalyticsTab;
 }>) {
+  // Picking "Custom" shows the calendar; the page keeps its period until a whole range is picked.
+  const [customOpen, setCustomOpen] = React.useState(range !== undefined);
+  const custom = range !== undefined || customOpen;
   const hint = PERIOD_HINTS[tab];
+  const theme = useTheme();
+  const background = themeColor('backgroundPrimary')({ theme });
+  const stickyTop = useStickyTop();
   return (
-    <div className="sw-flex sw-items-center sw-gap-4 sw-mb-6">
-      <ToggleButton
-        label={translate('analytics.activity.period')}
-        onChange={onChange}
-        options={ANALYTICS_PERIODS.map((days) => ({
-          label: translate('analytics.quality.period', String(days)),
-          value: days,
-        }))}
-        value={period}
-      />
-      {hint && <Text isSubdued>{translate(hint)}</Text>}
+    // sticks below the header, level with the side panel, covering the content scrolling under it
+    <div
+      className="sw-flex sw-flex-col sw-gap-2 sw-mb-2 sw-pb-8 sw-sticky"
+      id={PERIOD_BAR_ID}
+      style={{
+        backgroundColor: background,
+        marginTop: -SECTION_GAP_PX,
+        paddingTop: SECTION_GAP_PX,
+        top: stickyTop - SECTION_GAP_PX,
+        // above the chart dots (z-normal) scrolling under it, below popups and the header
+        zIndex: 10,
+      }}
+    >
+      <div className="sw-flex sw-flex-wrap sw-items-center sw-gap-4">
+        <ProjectScopePicker
+          onChange={onProjectChange}
+          onProjectName={onProjectName}
+          organization={organization}
+          project={project}
+        />
+        {hasPeriod(tab) && (
+          <>
+            <ToggleButton<AnalyticsPeriod | typeof CUSTOM>
+              label={translate('analytics.activity.period')}
+              onChange={(value) => {
+                if (value === CUSTOM) {
+                  setCustomOpen(true);
+                } else {
+                  setCustomOpen(false);
+                  onPeriodChange(value);
+                }
+              }}
+              options={[
+                ...ANALYTICS_PERIODS.map((days) => ({
+                  label: translate('analytics.quality.period', String(days)),
+                  value: days,
+                })),
+                { label: translate('analytics.period.custom'), value: CUSTOM },
+              ]}
+              value={custom ? CUSTOM : (period as AnalyticsPeriod)}
+            />
+            {custom && <PeriodRangePicker onChange={onRangeChange} range={range} />}
+          </>
+        )}
+      </div>
+      {/* Always under the filters, even when the side panel collapses and frees horizontal space */}
+      {hasPeriod(tab) && hint && <Text isSubdued>{translate(hint)}</Text>}
     </div>
   );
 }

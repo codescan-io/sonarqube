@@ -34,7 +34,14 @@ import { parseDate } from '../../../helpers/dates';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { formatChange } from '../activity';
 import { CsvTable, exportFileName } from '../csv';
-import { fromFirstActivity, fromFirstAnalysis, periodStart, withCurrent } from '../period';
+import {
+  fromFirstActivity,
+  fromFirstAnalysis,
+  periodStart,
+  usePeriodEnd,
+  withCurrent,
+} from '../period';
+import { scopeParam, useProjectScope } from '../projectScope';
 import { AnalyticsSection, sectionId } from '../report';
 import { periodRequest, useLoaded } from '../useLoaded';
 import AuditTrailPanel from './AuditTrailPanel';
@@ -82,15 +89,24 @@ const dismissed = (counts: { accepted: number; falsePositive: number }) =>
 
 /** Policy and trends, the comparison of two scans, and the exceptions: what compliance reviews. */
 export function ComplianceReport({ onScanChange, organization, period, scan }: Readonly<Props>) {
+  const project = useProjectScope();
+  const end = usePeriodEnd();
   const { data, error, loading, reload } = useLoaded(async () => {
-    const request = { organization, ...periodRequest(period) };
+    const request = { organization, ...periodRequest(period, end), ...scopeParam(project) };
     const [trend, resolutions, exceptions] = await Promise.all([
       getQualityTrend(request),
       getIssueResolutions(request),
-      getExceptions({ organization, ps: 1 }),
+      getExceptions({ organization, ps: 1, ...scopeParam(project) }),
     ]);
-    return { trend: withCurrent(trend.timeline, undefined, exceptions.summary), resolutions };
-  }, [organization, period]);
+    // a range that ended in the past keeps its own last point: today's counts belong to no day of it
+    return {
+      trend:
+        end === undefined
+          ? withCurrent(trend.timeline, undefined, exceptions.summary)
+          : trend.timeline,
+      resolutions,
+    };
+  }, [organization, period, end, project]);
 
   return (
     <>
