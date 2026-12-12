@@ -29,6 +29,7 @@ import org.sonar.core.issue.FieldDiffs;
 import org.sonar.core.util.UuidFactory;
 import org.sonar.db.Dao;
 import org.sonar.db.DbSession;
+import org.sonar.db.Pagination;
 
 import static java.util.Collections.singletonList;
 import static org.sonar.db.DatabaseUtils.executeLargeInputs;
@@ -36,6 +37,8 @@ import static org.sonar.db.DatabaseUtils.executeLargeInputsWithoutOutput;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
 
 public class IssueChangeDao implements Dao {
+
+  private static final long CREATED_AT_MARGIN_MS = 24L * 60 * 60 * 1000;
 
   /**
    * Leaves room in the 40-character uuid column for the row number the SQL appends. The row number restarts per
@@ -159,7 +162,40 @@ public class IssueChangeDao implements Dao {
     return count == 1;
   }
 
+  /** Changes of the organization's main branch issues and hotspots that the query selects, the most recent first. */
+  public List<IssueAuditChangeDto> selectAuditChangesForOrganization(DbSession dbSession, IssueAuditQuery query, Pagination pagination) {
+    return mapper(dbSession).selectAuditChangesForOrganization(query, pagination);
+  }
+
+  /** Streams the type, data and author of every change of the query, in no order: the other fields are left null. */
+  public void scrollAuditChangesForOrganization(DbSession dbSession, IssueAuditQuery query, ResultHandler<IssueAuditChangeDto> handler) {
+    mapper(dbSession).scrollAuditChangesForOrganization(query, handler);
+  }
+
+  /** Changes of the resolution or severity of the issues (not hotspots) of a branch made in ({@code fromDate}, {@code toDate}], oldest first. */
+  public List<IssueAuditChangeDto> selectResolutionAndSeverityChangesOnBranch(DbSession dbSession, String branchUuid, long fromDate,
+    long toDate) {
+    return mapper(dbSession).selectResolutionAndSeverityChangesOnBranch(branchUuid, fromDate, toDate, fromDate - CREATED_AT_MARGIN_MS);
+  }
+
   private static IssueChangeMapper mapper(DbSession session) {
     return session.getMapper(IssueChangeMapper.class);
+  }
+
+  /**
+   * Streams the changelog entries of the organization's main branch issues made in [{@code fromDate}, {@code toDate}) that touched
+   * the resolution. Entries of closed issues disappear with them, after the closed issues retention period.
+   * <p>
+   * The date of a change cannot be indexed, as it falls back to the row creation date, so the rows are first narrowed down
+   * by creation date, which is indexed. A row is never created before the change it records (changes copied from another
+   * branch get the date of the copy), so this keeps every change of the period; the margin covers a scanner clock ahead of
+   * the server's.
+   * <p>
+   * Only the changes of the issues of the main branch of the project {@code projectUuid} when it is set.
+   */
+  public void scrollResolutionChangesForOrganization(DbSession dbSession, String organizationUuid, @Nullable String projectUuid,
+    long fromDate, long toDate, ResultHandler<IssueResolutionChangeDto> handler) {
+    dbSession.getMapper(IssueChangeMapper.class).scrollResolutionChangesForOrganization(organizationUuid, projectUuid, fromDate, toDate,
+      fromDate - CREATED_AT_MARGIN_MS, handler);
   }
 }

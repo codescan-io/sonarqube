@@ -1248,4 +1248,269 @@
     WHERE kee = #{issueKey, jdbcType=VARCHAR}
   </update>
 
+  <select id="scrollCreationDatesForOrganization" parameterType="map" resultType="long" fetchSize="${_scrollFetchSize}"
+          resultSetType="FORWARD_ONLY">
+    select i.issue_creation_date
+    from issues i
+    inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
+    inner join projects p on p.uuid = pb.project_uuid
+    where
+      p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
+      and i.issue_type &lt;&gt; 4
+      and i.issue_creation_date &gt;= #{fromDate,jdbcType=BIGINT}
+      and i.issue_creation_date &lt; #{toDate,jdbcType=BIGINT}
+  </select>
+  <sql id="securityIssuesOfOrganization">
+    from issues i
+    inner join issues_impacts ii on ii.issue_key = i.kee and ii.software_quality = 'SECURITY'
+    inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
+    inner join projects p on p.uuid = pb.project_uuid
+    where
+      p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
+      and i.issue_type &lt;&gt; 4
+      and i.issue_creation_date is not null
+  </sql>
+
+  <select id="scrollFixedSecurityIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.SecurityIssueDatesDto"
+          fetchSize="${_scrollFetchSize}" resultSetType="FORWARD_ONLY">
+    select ii.severity as severity, i.issue_creation_date as createdAt, i.issue_close_date as closedAt
+    <include refid="securityIssuesOfOrganization"/>
+      and i.status = 'CLOSED'
+      and i.resolution = 'FIXED'
+      <!-- served by issues_project_close_date for each main branch. No bound on updated_at: its index spans every
+           organization of the instance, and the planner could pick it -->
+      and i.issue_close_date &gt;= #{fromDate,jdbcType=BIGINT}
+      and i.issue_close_date &lt; #{toDate,jdbcType=BIGINT}
+  </select>
+
+  <!-- counted in the database: an organization can have many open issues, and only a few figures per severity are needed -->
+  <select id="countOpenSecurityIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.SecurityOpenIssuesCountDto">
+    select t.severity as severity, count(1) as count, sum(t.pastSla) as pastSla, min(t.createdAt) as oldestCreatedAt
+    from (
+      select
+        ii.severity as severity,
+        i.issue_creation_date as createdAt,
+        case
+          <foreach collection="slaCutoffs" index="slaSeverity" item="slaCutoff">
+          when ii.severity = #{slaSeverity,jdbcType=VARCHAR}
+            then case when i.issue_creation_date &lt; #{slaCutoff,jdbcType=BIGINT} then 1 else 0 end
+          </foreach>
+          when i.issue_creation_date &lt; #{defaultSlaCutoff,jdbcType=BIGINT} then 1
+          else 0
+        end as pastSla
+      <include refid="securityIssuesOfOrganization"/>
+        and i.resolution is null
+    ) t
+    group by t.severity
+  </select>
+
+  <sql id="analyticsIssueColumns">
+    i.kee as issueKey,
+    i.rule_uuid as ruleUuid,
+    i.issue_type as issueType,
+    i.severity as severity,
+    i.status as status,
+    i.resolution as resolution,
+    r.plugin_name as ruleRepository,
+    r.plugin_rule_key as ruleKey,
+    r.name as ruleName,
+    p.kee as projectKey,
+    p.name as projectName,
+    c.path as filePath,
+    i.line as line,
+    i.issue_creation_date as creationDate,
+    i.issue_close_date as closeDate,
+    i.issue_resolution_expires_at as resolutionExpiresAt
+  </sql>
+
+  <sql id="analyticsIssueJoins">
+    inner join project_branches pb on pb.uuid = i.project_uuid
+    inner join projects p on p.uuid = pb.project_uuid
+    inner join rules r on r.uuid = i.rule_uuid
+    left outer join components c on c.uuid = i.component_uuid
+  </sql>
+
+  <sql id="exceptionsWhere">
+    where
+      p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      and pb.is_main = ${_true}
+      and i.issue_type &lt;&gt; 4
+      and i.resolution in
+      <foreach collection="resolutions" open="(" close=")" item="resolution" separator=",">
+        #{resolution,jdbcType=VARCHAR}
+      </foreach>
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
+  </sql>
+
+  <select id="selectExceptionsForOrganization" parameterType="map" resultType="org.sonar.db.issue.AnalyticsIssueDto">
+    select <include refid="analyticsIssueColumns"/>
+    from issues i
+    <include refid="analyticsIssueJoins"/>
+    <include refid="exceptionsWhere"/>
+    order by i.updated_at desc, i.kee
+    <include refid="org.sonar.db.common.Common.pagination"/>
+  </select>
+
+  <select id="countExceptionsForOrganization" parameterType="map" resultType="int">
+    select count(1)
+    from issues i
+    inner join project_branches pb on pb.uuid = i.project_uuid
+    inner join projects p on p.uuid = pb.project_uuid
+    <include refid="exceptionsWhere"/>
+  </select>
+
+  <!-- groupKey: NONE without an expiry date, EXPIRED, SOON when it expires before 'soon', LATER otherwise -->
+  <select id="countExceptionsByExpiryForOrganization" parameterType="map" resultType="org.sonar.db.issue.IssueGroupCountDto">
+    select t.resolution as resolution, t.expiry as groupKey, count(1) as count
+    from (
+      select
+        i.resolution as resolution,
+        case
+          when i.issue_resolution_expires_at is null then 'NONE'
+          when i.issue_resolution_expires_at &lt;= #{now,jdbcType=BIGINT} then 'EXPIRED'
+          when i.issue_resolution_expires_at &lt; #{soon,jdbcType=BIGINT} then 'SOON'
+          else 'LATER'
+        end as expiry
+      from issues i
+      inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
+      inner join projects p on p.uuid = pb.project_uuid
+      where
+        p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+        and i.issue_type &lt;&gt; 4
+        and i.resolution in ('WONTFIX', 'FALSE-POSITIVE')
+    ) t
+    group by t.resolution, t.expiry
+  </select>
+
+  <select id="countHotspotsToReviewForOrganization" parameterType="map" resultType="int">
+    select count(1)
+    from issues i
+    inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
+    inner join projects p on p.uuid = pb.project_uuid
+    where
+      p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      and i.issue_type = 4
+      and i.status = 'TO_REVIEW'
+  </select>
+
+  <!-- issues (not hotspots) whose row was created in [fromDate, toDate), that is by the analyses processed in between -->
+  <sql id="createdOnBranchWhere">
+    where
+      i.project_uuid = #{branchUuid,jdbcType=VARCHAR}
+      and i.issue_type &lt;&gt; 4
+      and i.created_at &gt;= #{fromDate,jdbcType=BIGINT}
+      <if test="toDate != null">
+        and i.created_at &lt; #{toDate,jdbcType=BIGINT}
+      </if>
+  </sql>
+
+  <select id="selectIssuesCreatedOnBranch" parameterType="map" resultType="org.sonar.db.issue.AnalyticsIssueDto">
+    select <include refid="analyticsIssueColumns"/>
+    from issues i
+    <include refid="analyticsIssueJoins"/>
+    <include refid="createdOnBranchWhere"/>
+    order by i.created_at desc, i.kee
+    <include refid="org.sonar.db.common.Common.pagination"/>
+  </select>
+
+  <select id="countIssuesCreatedOnBranch" parameterType="map" resultType="org.sonar.db.issue.IssueGroupCountDto">
+    select i.issue_type as issueType, i.severity as severity, i.resolution as resolution, count(1) as count
+    from issues i
+    <include refid="createdOnBranchWhere"/>
+    group by i.issue_type, i.severity, i.resolution
+  </select>
+
+  <!-- issues (not hotspots) fixed or removed by an analysis dated in (fromDate, toDate]; closed issues are deleted after the
+       closed issues retention period -->
+  <sql id="closedOnBranchWhere">
+    where
+      i.project_uuid = #{branchUuid,jdbcType=VARCHAR}
+      and i.issue_type &lt;&gt; 4
+      and i.status = 'CLOSED'
+      and i.resolution in ('FIXED', 'REMOVED')
+      and i.issue_close_date &gt; #{fromDate,jdbcType=BIGINT}
+      and i.issue_close_date &lt;= #{toDate,jdbcType=BIGINT}
+  </sql>
+
+  <select id="selectIssuesClosedOnBranch" parameterType="map" resultType="org.sonar.db.issue.AnalyticsIssueDto">
+    select <include refid="analyticsIssueColumns"/>
+    from issues i
+    <include refid="analyticsIssueJoins"/>
+    <include refid="closedOnBranchWhere"/>
+    order by i.issue_close_date desc, i.kee
+    <include refid="org.sonar.db.common.Common.pagination"/>
+  </select>
+
+  <select id="countIssuesClosedOnBranch" parameterType="map" resultType="org.sonar.db.issue.IssueGroupCountDto">
+    select i.issue_type as issueType, i.severity as severity, i.resolution as resolution, count(1) as count
+    from issues i
+    <include refid="closedOnBranchWhere"/>
+    group by i.issue_type, i.severity, i.resolution
+  </select>
+
+  <!-- issues only, as everywhere else in analytics: security hotspots have no fixed or accepted outcome to count -->
+  <sql id="customRuleIssuesOfOrganization">
+    from issues i
+    inner join rules r on r.uuid = i.rule_uuid and r.template_uuid is not null
+    inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
+    inner join projects p on p.uuid = pb.project_uuid
+    where
+      p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
+      and i.issue_type &lt;&gt; 4
+  </sql>
+
+  <!-- groupKey: the rule uuid. Read from the custom rules given, through the issues_rule_uuid index, rather than from every issue of
+       the organization's main branches: an organization has few custom rules, and most of its issues are of other rules. -->
+  <select id="countCustomRuleIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.IssueGroupCountDto">
+    select i.rule_uuid as groupKey, i.issue_type as issueType, i.severity as severity, i.resolution as resolution, count(1) as count
+    from issues i
+    inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
+    inner join projects p on p.uuid = pb.project_uuid
+    where
+      i.rule_uuid in
+      <foreach collection="ruleUuids" open="(" close=")" item="ruleUuid" separator=",">
+        #{ruleUuid,jdbcType=VARCHAR}
+      </foreach>
+      and p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
+      and i.issue_type &lt;&gt; 4
+    group by i.rule_uuid, i.issue_type, i.severity, i.resolution
+  </select>
+
+  <select id="scrollCustomRuleIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.AnalyticsIssueDto"
+          fetchSize="${_scrollFetchSize}" resultSetType="FORWARD_ONLY">
+    <!-- created in the period, then closed in it but created before or after. The halves are served by the
+         issues_project_creation_date and issues_project_close_date indexes; one "created or closed" condition would defeat both. -->
+    select <include refid="customRuleIssueColumns"/>
+    <include refid="customRuleIssuesOfOrganization"/>
+      and i.issue_creation_date &gt;= #{fromDate,jdbcType=BIGINT} and i.issue_creation_date &lt; #{toDate,jdbcType=BIGINT}
+    union all
+    select <include refid="customRuleIssueColumns"/>
+    <include refid="customRuleIssuesOfOrganization"/>
+      and i.issue_close_date &gt;= #{fromDate,jdbcType=BIGINT} and i.issue_close_date &lt; #{toDate,jdbcType=BIGINT}
+      and (i.issue_creation_date is null or i.issue_creation_date &lt; #{fromDate,jdbcType=BIGINT}
+        or i.issue_creation_date &gt;= #{toDate,jdbcType=BIGINT})
+  </select>
+
+  <sql id="customRuleIssueColumns">
+      i.kee as issueKey,
+      i.rule_uuid as ruleUuid,
+      i.resolution as resolution,
+      i.issue_creation_date as creationDate,
+      i.issue_close_date as closeDate
+  </sql>
+
 </mapper>

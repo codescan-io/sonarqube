@@ -21,6 +21,7 @@ package org.sonar.db.issue;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import javax.annotation.Nullable;
 import org.apache.ibatis.annotations.Param;
@@ -146,4 +147,46 @@ public interface IssueMapper {
 
   void updateIssueResolutionExpiryDate(@Param("issueKey") String issueKey, @Param("expiryDate") Long expiryDate);
 
+  void scrollCreationDatesForOrganization(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
+    @Param("fromDate") long fromDate,
+    @Param("toDate") long toDate, ResultHandler<Long> handler);
+
+  void scrollFixedSecurityIssuesForOrganization(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
+    @Param("fromDate") long fromDate,
+    @Param("toDate") long toDate, ResultHandler<SecurityIssueDatesDto> handler);
+
+  List<SecurityOpenIssuesCountDto> countOpenSecurityIssuesForOrganization(@Param("organizationUuid") String organizationUuid,
+    @Nullable @Param("projectUuid") String projectUuid,
+    @Param("slaCutoffs") Map<String, Long> slaCutoffs, @Param("defaultSlaCutoff") long defaultSlaCutoff);
+
+  List<AnalyticsIssueDto> selectExceptionsForOrganization(@Param("organizationUuid") String organizationUuid,
+    @Param("resolutions") Collection<String> resolutions, @Nullable @Param("projectUuid") String projectUuid,
+    @Param("pagination") Pagination pagination);
+
+  int countExceptionsForOrganization(@Param("organizationUuid") String organizationUuid, @Param("resolutions") Collection<String> resolutions,
+    @Nullable @Param("projectUuid") String projectUuid);
+
+  List<IssueGroupCountDto> countExceptionsByExpiryForOrganization(@Param("organizationUuid") String organizationUuid,
+    @Param("now") long now, @Param("soon") long soon);
+
+  int countHotspotsToReviewForOrganization(@Param("organizationUuid") String organizationUuid);
+
+  List<AnalyticsIssueDto> selectIssuesCreatedOnBranch(@Param("branchUuid") String branchUuid, @Param("fromDate") long fromDate,
+    @Nullable @Param("toDate") Long toDate, @Param("pagination") Pagination pagination);
+
+  List<IssueGroupCountDto> countIssuesCreatedOnBranch(@Param("branchUuid") String branchUuid, @Param("fromDate") long fromDate,
+    @Nullable @Param("toDate") Long toDate);
+
+  List<AnalyticsIssueDto> selectIssuesClosedOnBranch(@Param("branchUuid") String branchUuid, @Param("fromDate") long fromDate,
+    @Param("toDate") long toDate, @Param("pagination") Pagination pagination);
+
+  List<IssueGroupCountDto> countIssuesClosedOnBranch(@Param("branchUuid") String branchUuid, @Param("fromDate") long fromDate,
+    @Param("toDate") long toDate);
+
+  List<IssueGroupCountDto> countCustomRuleIssuesForOrganization(@Param("organizationUuid") String organizationUuid,
+    @Nullable @Param("projectUuid") String projectUuid, @Param("ruleUuids") List<String> ruleUuids);
+
+  void scrollCustomRuleIssuesForOrganization(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
+    @Param("fromDate") long fromDate,
+    @Param("toDate") long toDate, ResultHandler<AnalyticsIssueDto> handler);
 }

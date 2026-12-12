@@ -22,8 +22,10 @@ package org.sonar.db.issue;
 import java.util.Collection;
 import java.util.List;
 import javax.annotation.CheckForNull;
+import javax.annotation.Nullable;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.session.ResultHandler;
+import org.sonar.db.Pagination;
 
 public interface IssueChangeMapper {
 
@@ -74,4 +76,16 @@ public interface IssueChangeMapper {
   void scrollDiffChangesOfIssues(@Param("issueKeys") List<String> issueKeys, ResultHandler<IssueChangeDto> handler);
 
   List<IssueChangeDto> selectByIssues(@Param("issueKeys") List<String> issueKeys);
+
+  void scrollResolutionChangesForOrganization(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
+    @Param("fromDate") long fromDate,
+    @Param("toDate") long toDate, @Param("minCreatedAt") long minCreatedAt, ResultHandler<IssueResolutionChangeDto> handler);
+
+  List<IssueAuditChangeDto> selectAuditChangesForOrganization(@Param("query") IssueAuditQuery query,
+    @Param("pagination") Pagination pagination);
+
+  void scrollAuditChangesForOrganization(@Param("query") IssueAuditQuery query, ResultHandler<IssueAuditChangeDto> handler);
+
+  List<IssueAuditChangeDto> selectResolutionAndSeverityChangesOnBranch(@Param("branchUuid") String branchUuid,
+    @Param("fromDate") long fromDate, @Param("toDate") long toDate, @Param("minCreatedAt") long minCreatedAt);
 }
