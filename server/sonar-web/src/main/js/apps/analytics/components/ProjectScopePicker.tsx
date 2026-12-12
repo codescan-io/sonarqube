@@ -37,13 +37,20 @@ function projectFilter(query: string) {
 
 interface Props {
   onChange: (project: string | undefined) => void;
+  /** The display name of the scoped project, for the PDF cover and headers; cleared when every project is shown. */
+  onProjectName?: (name: string | undefined) => void;
   organization: string;
   /** The project the page is scoped to, by key; undefined for every project. */
   project?: string;
 }
 
 /** Scopes every tab and section of the page to one project, or to every project of the organization. */
-export default function ProjectScopePicker({ onChange, organization, project }: Readonly<Props>) {
+export default function ProjectScopePicker({
+  onChange,
+  onProjectName,
+  organization,
+  project,
+}: Readonly<Props>) {
   const [found, setFound] = React.useState<ProjectOption[]>([]);
   // The picked project's name, kept while searches list other projects, so the field always shows it.
   const [picked, setPicked] = React.useState<ProjectOption>();
@@ -80,27 +87,35 @@ export default function ProjectScopePicker({ onChange, organization, project }: 
 
   // A project named by the URL may not be among the first ones listed: its name is looked up by its key.
   React.useEffect(() => {
-    if (project === undefined || picked?.value === project) {
+    if (project === undefined) {
+      onProjectName?.(undefined);
+      return undefined;
+    }
+    if (picked?.value === project) {
+      onProjectName?.(picked.label);
       return undefined;
     }
     let active = true;
     searchProjects({ organization, filter: projectFilter(project), ps: PROJECTS_SHOWN }).then(
       ({ components }) => {
         const match = components.find((c) => c.key === project);
+        const label = match?.name ?? project;
         if (active) {
-          setPicked({ label: match?.name ?? project, value: project });
+          setPicked({ label, value: project });
+          onProjectName?.(label);
         }
       },
       () => {
         if (active) {
           setPicked({ label: project, value: project });
+          onProjectName?.(project);
         }
       },
     );
     return () => {
       active = false;
     };
-  }, [organization, picked?.value, project]);
+  }, [onProjectName, organization, picked, project]);
 
   const options = React.useMemo(() => {
     const all = { label: translate('analytics.filter.all_projects'), value: ALL_PROJECTS };
@@ -121,9 +136,12 @@ export default function ProjectScopePicker({ onChange, organization, project }: 
       isNotClearable
       onChange={(value, option) => {
         if (value === null || value === ALL_PROJECTS) {
+          setPicked(undefined);
+          onProjectName?.(undefined);
           onChange(undefined);
         } else {
           setPicked({ label: option.label, value });
+          onProjectName?.(option.label);
           onChange(value);
         }
       }}

@@ -220,6 +220,8 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
   const periodEnd = range?.end;
   // The project every tab and section is scoped to, also in the URL; every project when absent.
   const project = searchParams.get(PROJECT_PARAM) ?? undefined;
+  // Display name for the PDF cover and headers; the picker keeps it in sync with the key in the URL.
+  const [projectName, setProjectName] = React.useState<string>();
 
   const setParam = (key: string, value: string | undefined) =>
     setSearchParams(
@@ -310,6 +312,8 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
                 organization={organization.kee}
                 organizationName={organization.name}
                 period={period}
+                project={project}
+                projectName={project ? projectName : undefined}
                 scan={scan}
                 range={range}
               />
@@ -332,6 +336,7 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
               <ScopeBar
                 onPeriodChange={changePeriod}
                 onProjectChange={changeProject}
+                onProjectName={setProjectName}
                 onRangeChange={changeRange}
                 organization={organization.kee}
                 period={period}
@@ -400,6 +405,7 @@ function DownloadMenu({
 function ScopeBar({
   onPeriodChange,
   onProjectChange,
+  onProjectName,
   onRangeChange,
   organization,
   period,
@@ -409,6 +415,7 @@ function ScopeBar({
 }: Readonly<{
   onPeriodChange: (value: AnalyticsPeriod) => void;
   onProjectChange: (value: string | undefined) => void;
+  onProjectName: (name: string | undefined) => void;
   onRangeChange: (value: CustomRange) => void;
   organization: string;
   period: number;
@@ -426,7 +433,7 @@ function ScopeBar({
   return (
     // sticks below the header, level with the side panel, covering the content scrolling under it
     <div
-      className="sw-flex sw-flex-wrap sw-items-center sw-gap-4 sw-mb-2 sw-pb-8 sw-sticky"
+      className="sw-flex sw-flex-col sw-gap-2 sw-mb-2 sw-pb-8 sw-sticky"
       id={PERIOD_BAR_ID}
       style={{
         backgroundColor: background,
@@ -437,36 +444,40 @@ function ScopeBar({
         zIndex: 10,
       }}
     >
-      <ProjectScopePicker
-        onChange={onProjectChange}
-        organization={organization}
-        project={project}
-      />
-      {hasPeriod(tab) && (
-        <>
-          <ToggleButton<AnalyticsPeriod | typeof CUSTOM>
-            label={translate('analytics.activity.period')}
-            onChange={(value) => {
-              if (value === CUSTOM) {
-                setCustomOpen(true);
-              } else {
-                setCustomOpen(false);
-                onPeriodChange(value);
-              }
-            }}
-            options={[
-              ...ANALYTICS_PERIODS.map((days) => ({
-                label: translate('analytics.quality.period', String(days)),
-                value: days,
-              })),
-              { label: translate('analytics.period.custom'), value: CUSTOM },
-            ]}
-            value={custom ? CUSTOM : (period as AnalyticsPeriod)}
-          />
-          {custom && <PeriodRangePicker onChange={onRangeChange} range={range} />}
-          {hint && <Text isSubdued>{translate(hint)}</Text>}
-        </>
-      )}
+      <div className="sw-flex sw-flex-wrap sw-items-center sw-gap-4">
+        <ProjectScopePicker
+          onChange={onProjectChange}
+          onProjectName={onProjectName}
+          organization={organization}
+          project={project}
+        />
+        {hasPeriod(tab) && (
+          <>
+            <ToggleButton<AnalyticsPeriod | typeof CUSTOM>
+              label={translate('analytics.activity.period')}
+              onChange={(value) => {
+                if (value === CUSTOM) {
+                  setCustomOpen(true);
+                } else {
+                  setCustomOpen(false);
+                  onPeriodChange(value);
+                }
+              }}
+              options={[
+                ...ANALYTICS_PERIODS.map((days) => ({
+                  label: translate('analytics.quality.period', String(days)),
+                  value: days,
+                })),
+                { label: translate('analytics.period.custom'), value: CUSTOM },
+              ]}
+              value={custom ? CUSTOM : (period as AnalyticsPeriod)}
+            />
+            {custom && <PeriodRangePicker onChange={onRangeChange} range={range} />}
+          </>
+        )}
+      </div>
+      {/* Always under the filters, even when the side panel collapses and frees horizontal space */}
+      {hasPeriod(tab) && hint && <Text isSubdued>{translate(hint)}</Text>}
     </div>
   );
 }

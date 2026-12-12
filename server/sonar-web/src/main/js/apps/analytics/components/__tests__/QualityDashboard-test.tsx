@@ -293,7 +293,7 @@ it('explains how each security figure is calculated, with the SLA of each severi
   const user = userEvent.setup();
   renderComponent(<QualityDashboard organization="my-org" period={30} />);
 
-  await user.click(
+  await user.hover(
     await screen.findByRole('button', {
       name: 'analytics.info_about.analytics.security.open_past_sla',
     }),

@@ -51,6 +51,7 @@ import {
 import { periodEndDate, usePeriodEnd } from '../period';
 import { scopeParam, useProjectScope } from '../projectScope';
 import { useIsReport } from '../report';
+import { scrollBelowHeader } from '../scroll';
 import ActivityDrilldown from './ActivityDrilldown';
 import BarList from './charts/BarList';
 import ChartCard from './charts/ChartCard';
@@ -138,6 +139,7 @@ function useActivity(
 export default function ActivityDashboard({ organization, period }: Readonly<Props>) {
   const isReport = useIsReport();
   const [drilldown, setDrilldown] = React.useState<Drilldown>();
+  const detail = React.useRef<HTMLDivElement>(null);
   const [attempt, retry] = useRetry();
   const end = usePeriodEnd();
   const request = React.useMemo(
@@ -148,6 +150,13 @@ export default function ActivityDashboard({ organization, period }: Readonly<Pro
 
   const toggleDrilldown = (value: Drilldown) =>
     setDrilldown((current) => (current === value ? undefined : value));
+
+  // After a card opens (or switches) its list, scroll to it so the detail sits under the sticky bar.
+  React.useEffect(() => {
+    if (drilldown !== undefined && detail.current) {
+      scrollBelowHeader(detail.current);
+    }
+  }, [drilldown]);
 
   return (
     <>
@@ -174,14 +183,16 @@ export default function ActivityDashboard({ organization, period }: Readonly<Pro
             queue={queue}
             selected={drilldown}
           />
-          {drilldown && (
-            <ActivityDrilldown
-              drilldown={drilldown}
-              onClose={() => setDrilldown(undefined)}
-              organization={organization}
-              period={{ from: request.from, timeZone: request.timeZone, to: request.to }}
-            />
-          )}
+          <div ref={detail}>
+            {drilldown && (
+              <ActivityDrilldown
+                drilldown={drilldown}
+                onClose={() => setDrilldown(undefined)}
+                organization={organization}
+                period={{ from: request.from, timeZone: request.timeZone, to: request.to }}
+              />
+            )}
+          </div>
           <ActivityCharts activity={activity} />
           {/* CodeScan counts pull requests over the last days up to now only: a picked range has none to show */}
           {end === undefined && <PullRequestsPanel days={period} organization={organization} />}
@@ -247,9 +258,10 @@ function queueFootnote(queue: OrganizationQueue | undefined, integer: (value: nu
 }
 
 function ActivityTiles({ activity, onSelect, queue, selected }: Readonly<TilesProps>) {
+  const isReport = useIsReport();
   const { analyses, previous, totalProjects } = activity;
   const drill = (drilldown: Drilldown) => ({
-    onClick: () => onSelect(drilldown),
+    onClick: isReport ? undefined : () => onSelect(drilldown),
     selected: selected === drilldown,
   });
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);

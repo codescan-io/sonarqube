@@ -64,7 +64,12 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function renderReport(onDone = jest.fn(), kind: ReportKind = FULL_REPORT, period = 90) {
+function renderReport(
+  onDone = jest.fn(),
+  kind: ReportKind = FULL_REPORT,
+  period = 90,
+  project?: { key: string; name: string },
+) {
   renderComponent(
     <AnalyticsReport
       kind={kind}
@@ -72,6 +77,8 @@ function renderReport(onDone = jest.fn(), kind: ReportKind = FULL_REPORT, period
       organization="acme"
       organizationName="Acme"
       period={period}
+      project={project?.key}
+      projectName={project?.name}
     />,
   );
   return onDone;
@@ -144,6 +151,23 @@ it('names the PDF of a ready-made report after it', async () => {
   expect(report.fileName).toMatch(/^security-report-acme-\d{4}-\d{2}-\d{2}\.pdf$/);
   expect(report.header).toBe(
     'analytics.governance.report_title.analytics.governance.group.security · Acme · analytics.quality.period.180',
+  );
+});
+
+it('names the PDF after the scoped project and shows the project name on the cover', async () => {
+  renderReport(jest.fn(), FULL_REPORT, 90, { key: 'billing', name: 'Billing App' });
+
+  expect(
+    screen.getByText('Acme · Project: Billing App · analytics.quality.period.90'),
+  ).toBeInTheDocument();
+
+  finishLoading();
+  await act(() => jest.advanceTimersByTimeAsync(2000));
+
+  const report = jest.mocked(downloadPdf).mock.calls[0][0];
+  expect(report.fileName).toMatch(/^analytics-report-acme-billing-\d{4}-\d{2}-\d{2}\.pdf$/);
+  expect(report.header).toBe(
+    'analytics.report.title · Acme · Project: Billing App · analytics.quality.period.90',
   );
 });
 

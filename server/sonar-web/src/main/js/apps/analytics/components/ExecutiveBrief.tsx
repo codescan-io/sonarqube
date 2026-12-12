@@ -289,10 +289,6 @@ function BriefContent({
       <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-6">
         <TopRisks className="sw-col-span-12" now={now} overview={overview} />
       </div>
-
-      <Text as="p" isSubdued>
-        {translate('analytics.brief.footnote')}
-      </Text>
     </div>
   );
 }
