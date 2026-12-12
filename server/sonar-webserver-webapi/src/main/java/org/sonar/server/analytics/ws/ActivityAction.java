@@ -65,6 +65,7 @@ public class ActivityAction implements AnalyticsWsAction {
       .setHandler(this);
 
     AnalyticsWsSupport.defineOrganizationParam(action);
+    AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to cover only its activity: 'totalProjects' is then 1");
     AnalyticsPeriodParams.define(action);
     action.createParam(PARAM_INTERVAL)
       .setDescription("Size of the timeline buckets")
@@ -76,13 +77,14 @@ public class ActivityAction implements AnalyticsWsAction {
   public void handle(Request request, Response response) throws Exception {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
+      String projectUuid = support.checkProjectUuid(dbSession, organization, request);
       Interval interval = Interval.valueOf(request.mandatoryParam(PARAM_INTERVAL).toUpperCase(Locale.ENGLISH));
       AnalyticsPeriod period = AnalyticsPeriodParams.parse(request, interval, system2.now());
 
       ActivityAggregator aggregator = new ActivityAggregator(period);
-      dbClient.ceActivityDao().scrollForOrganizationAnalytics(dbSession, organization.getUuid(),
+      dbClient.ceActivityDao().scrollForOrganizationAnalytics(dbSession, organization.getUuid(), projectUuid,
         aggregator.scrollFromMs(), aggregator.scrollToMs(), aggregator);
-      int totalProjects = dbClient.projectDao().countProjectsByOrganization(dbSession, organization.getUuid());
+      int totalProjects = projectUuid == null ? dbClient.projectDao().countProjectsByOrganization(dbSession, organization.getUuid()) : 1;
 
       try (JsonWriter json = response.newJsonWriter()) {
         write(json, aggregator, totalProjects);

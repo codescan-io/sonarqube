@@ -22,6 +22,7 @@ import { format, subDays } from 'date-fns';
 import * as React from 'react';
 import { AnalyticsInterval } from '../../api/analytics';
 import { useRetry } from './components/DashboardStates';
+import { periodEndDate } from './period';
 
 /**
  * Loads data again whenever a dependency changes. The previous data stays while the next loads, so panels dim instead of
@@ -61,11 +62,17 @@ export function useLoaded<T>(load: () => Promise<T>, deps: React.DependencyList)
   return { data, error, loading, reload };
 }
 
-/** The last {@code days} days up to today, in the browser's time zone, with day buckets up to a month and weeks after. */
-export function periodRequest(days: number, now = new Date()) {
+/**
+ * The last {@code days} days up to today, or up to the last day of a picked range, in the browser's time zone, with day
+ * buckets up to a month and weeks after. A picked range also names its last day; the last days up to today leave it to
+ * the server, so those requests stay as they were, and cached.
+ */
+export function periodRequest(days: number, end?: string) {
+  const last = periodEndDate(end);
   return {
-    from: format(subDays(now, days - 1), 'yyyy-MM-dd'),
+    from: format(subDays(last, days - 1), 'yyyy-MM-dd'),
     interval: (days > 31 ? 'week' : 'day') as AnalyticsInterval,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...(end === undefined ? {} : { to: end }),
   };
 }

@@ -114,14 +114,22 @@ export function getOrganizationActivity(data: {
   from: string;
   interval?: AnalyticsInterval;
   organization: string;
+  /** Scopes the answer to one project of the organization, by key; every project when absent. */
+  project?: string;
   timeZone?: string;
   to?: string;
 }): Promise<OrganizationActivity> {
   return cachedGet('/api/analytics/activity', data);
 }
 
-export function getOrganizationQueue(organization: string): Promise<OrganizationQueue> {
-  return getJSON('/api/analytics/queue', { organization });
+export function getOrganizationQueue(
+  organization: string,
+  project?: string,
+): Promise<OrganizationQueue> {
+  return getJSON(
+    '/api/analytics/queue',
+    project === undefined ? { organization } : { organization, project },
+  );
 }
 
 export interface AnalyticsPaging {
@@ -165,6 +173,8 @@ interface PeriodRequest {
   from: string;
   organization: string;
   p?: number;
+  /** Scopes the answer to one project of the organization, by key; every project when absent. */
+  project?: string;
   ps?: number;
   timeZone?: string;
   to?: string;
@@ -179,6 +189,7 @@ export function getOrganizationTasks(
 export function getOrganizationQueuedTasks(data: {
   organization: string;
   p?: number;
+  project?: string;
   ps?: number;
 }): Promise<{ paging: AnalyticsPaging; tasks: AnalyticsTask[] }> {
   return getJSON('/api/analytics/queued_tasks', data);
@@ -257,6 +268,8 @@ export function getSecurityRemediation(data: {
   from: string;
   interval?: AnalyticsInterval;
   organization: string;
+  /** Scopes the answer to one project of the organization, by key; every project when absent. */
+  project?: string;
   timeZone?: string;
   to?: string;
 }): Promise<SecurityRemediation> {
@@ -280,12 +293,6 @@ export interface QualityTrendPoint {
   projects: number;
   /** Estimated time to fix every open issue. */
   remediationEffortMinutes: number;
-  /** Of the projects with a security breakdown, those with no open Blocker or High security issue. */
-  secureProjects?: number;
-  /** Open issues with a security impact by severity, BLOCKER to INFO, of the projects with that breakdown. */
-  securityBySeverity?: Record<string, number>;
-  /** Projects whose latest analysis reports security issues by severity (analyses since SonarQube 10.6). */
-  securityProjects?: number;
   vulnerabilities: number;
 }
 
@@ -293,6 +300,8 @@ export function getQualityTrend(data: {
   from: string;
   interval?: AnalyticsInterval;
   organization: string;
+  /** Scopes the answer to one project of the organization, by key; every project when absent. */
+  project?: string;
   timeZone?: string;
   to?: string;
 }): Promise<{ period: OrganizationActivity['period']; timeline: QualityTrendPoint[] }> {
@@ -321,6 +330,8 @@ export function getIssueResolutions(data: {
   from: string;
   interval?: AnalyticsInterval;
   organization: string;
+  /** Scopes the answer to one project of the organization, by key; every project when absent. */
+  project?: string;
   timeZone?: string;
   to?: string;
 }): Promise<IssueResolutions> {
@@ -572,14 +583,51 @@ export interface CustomRuleStats {
   type?: string;
 }
 
-export function getCustomRules(data: {
+type CustomRuleCounts = Omit<CustomRuleStats, 'closed' | 'introduced' | 'timeline'>;
+type CustomRuleTimeline = Pick<CustomRuleStats, 'closed' | 'introduced' | 'key' | 'timeline'>;
+
+/**
+ * The custom rules with their issues, and what they raised and closed over the period. The issue counts do not depend on the
+ * period and are the costly part, so they are asked apart and cached: a change of period only asks for the timeline again.
+ */
+export async function getCustomRules(data: {
   from: string;
   interval?: AnalyticsInterval;
   organization: string;
+  /** Scopes the answer to one project of the organization, by key; every project when absent. */
+  project?: string;
   timeZone?: string;
   to?: string;
 }): Promise<{ period: OrganizationActivity['period']; rules: CustomRuleStats[] }> {
-  return getJSON('/api/analytics/custom_rules', data);
+  const { organization, project } = data;
+  const [counts, timelines] = await Promise.all([
+    cachedGet<{ rules: CustomRuleCounts[] }>('/api/analytics/custom_rules', {
+      include: 'counts',
+      organization,
+      project,
+    }),
+    getJSON('/api/analytics/custom_rules', { ...data, include: 'timeline' }) as Promise<{
+      period: OrganizationActivity['period'];
+      rules: CustomRuleTimeline[];
+    }>,
+  ]);
+  const byKey = new Map(timelines.rules.map((rule) => [rule.key, rule]));
+  // a rule without issues in the period still gets every bucket of it, at zero
+  const empty = (timelines.rules[0]?.timeline ?? []).map(({ date }) => ({
+    closed: 0,
+    date,
+    introduced: 0,
+  }));
+  return {
+    period: timelines.period,
+    rules: counts.rules.map((rule) => ({
+      closed: 0,
+      introduced: 0,
+      timeline: empty,
+      ...rule,
+      ...byKey.get(rule.key),
+    })),
+  };
 }
 
 /** The signals the organization health score is made of, in the order they are shown. */

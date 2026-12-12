@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.sonar.db.issue.SecurityIssueDatesDto;
+import org.sonar.db.issue.SecurityOpenIssuesCountDto;
 import org.sonar.server.analytics.ws.ActivityAggregator.Durations;
 
 /**
@@ -92,16 +93,30 @@ class SecurityRemediationAggregator {
     }
   }
 
-  void addOpen(SecurityIssueDatesDto issue) {
-    Severity severity = severity(issue.getSeverity());
-    long age = Math.max(0, now - issue.getCreatedAt());
-    severity.open++;
-    totals.open++;
-    if (age > severity.slaDays * DAY_MS) {
-      severity.openPastSla++;
-      totals.openPastSla++;
-    }
-    severity.oldestOpenAgeMs = Math.max(severity.oldestOpenAgeMs, age);
+  /**
+   * Creation date before which an open issue of each severity of the SLA is past it: an issue is past its SLA when it is
+   * older than its SLA days.
+   */
+  Map<String, Long> openSlaCutoffs() {
+    Map<String, Long> cutoffs = new LinkedHashMap<>();
+    severities.forEach((name, severity) -> cutoffs.put(name, now - severity.slaDays * DAY_MS));
+    return cutoffs;
+  }
+
+  /** {@link #openSlaCutoffs()} for the severities that are not in the SLA. */
+  long defaultOpenSlaCutoff() {
+    return now - UNKNOWN_SEVERITY_SLA_DAYS * DAY_MS;
+  }
+
+  void addOpen(SecurityOpenIssuesCountDto count) {
+    Severity severity = severity(count.getSeverity());
+    int open = Math.toIntExact(count.getCount());
+    int pastSla = Math.toIntExact(count.getPastSla());
+    severity.open += open;
+    totals.open += open;
+    severity.openPastSla += pastSla;
+    totals.openPastSla += pastSla;
+    severity.oldestOpenAgeMs = Math.max(severity.oldestOpenAgeMs, Math.max(0, now - count.getOldestCreatedAt()));
   }
 
   private Severity severity(String name) {

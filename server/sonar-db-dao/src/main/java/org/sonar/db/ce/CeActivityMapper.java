@@ -56,8 +56,8 @@ public interface CeActivityMapper {
 
   List<CeActivityDto> selectByTaskType(@Param("taskType") String taskType);
 
-  void scrollForOrganizationAnalytics(@Param("organizationUuid") String organizationUuid, @Param("fromSubmittedAt") long fromSubmittedAt,
-    @Param("toSubmittedAt") long toSubmittedAt, ResultHandler<CeActivityAnalyticsDto> handler);
+  void scrollForOrganizationAnalytics(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
+    @Param("fromSubmittedAt") long fromSubmittedAt, @Param("toSubmittedAt") long toSubmittedAt, ResultHandler<CeActivityAnalyticsDto> handler);
 
   List<AnalyticsTaskDto> selectForOrganizationAnalytics(@Param("query") AnalyticsTaskQuery query, @Param("pagination") Pagination pagination);
 
@@ -66,14 +66,16 @@ public interface CeActivityMapper {
   List<AnalyticsProjectTaskStatusDto> selectCurrentStatusesForOrganization(@Param("organizationUuid") String organizationUuid);
 
   List<AnalyticsProjectActivityDto> selectAnalyzedProjects(@Param("organizationUuid") String organizationUuid,
-    @Param("fromSubmittedAt") long fromSubmittedAt, @Param("toSubmittedAt") long toSubmittedAt, @Param("pagination") Pagination pagination);
+    @Nullable @Param("projectUuid") String projectUuid, @Param("fromSubmittedAt") long fromSubmittedAt, @Param("toSubmittedAt") long toSubmittedAt, @Param("pagination") Pagination pagination);
 
-  int countAnalyzedProjects(@Param("organizationUuid") String organizationUuid, @Param("fromSubmittedAt") long fromSubmittedAt,
+  int countAnalyzedProjects(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
+    @Param("fromSubmittedAt") long fromSubmittedAt,
     @Param("toSubmittedAt") long toSubmittedAt);
 
   List<AnalyticsProjectActivityDto> selectNotAnalyzedProjects(@Param("organizationUuid") String organizationUuid,
-    @Param("fromSubmittedAt") long fromSubmittedAt, @Param("toSubmittedAt") long toSubmittedAt, @Param("pagination") Pagination pagination);
+    @Nullable @Param("projectUuid") String projectUuid, @Param("fromSubmittedAt") long fromSubmittedAt, @Param("toSubmittedAt") long toSubmittedAt, @Param("pagination") Pagination pagination);
 
-  int countNotAnalyzedProjects(@Param("organizationUuid") String organizationUuid, @Param("fromSubmittedAt") long fromSubmittedAt,
+  int countNotAnalyzedProjects(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
+    @Param("fromSubmittedAt") long fromSubmittedAt,
     @Param("toSubmittedAt") long toSubmittedAt);
 }

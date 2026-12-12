@@ -63,6 +63,7 @@ public class ProjectsAction implements AnalyticsWsAction {
       .setResponseExample(getClass().getResource("projects-example.json"))
       .setHandler(this);
     AnalyticsWsSupport.defineOrganizationParam(action);
+    AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to return only that project, if it matches 'analyzed'");
     AnalyticsPeriodParams.define(action);
     action.createParam(PARAM_ANALYZED)
       .setDescription("Projects analyzed in the period, or the ones that were not")
@@ -75,6 +76,7 @@ public class ProjectsAction implements AnalyticsWsAction {
   public void handle(Request request, Response response) throws Exception {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
+      String projectUuid = support.checkProjectUuid(dbSession, organization, request);
       AnalyticsPeriod period = AnalyticsPeriodParams.parse(request, Interval.DAY, system2.now());
       Pagination pagination = AnalyticsJson.pagination(request);
       String orgUuid = organization.getUuid();
@@ -84,11 +86,11 @@ public class ProjectsAction implements AnalyticsWsAction {
       List<AnalyticsProjectActivityDto> projects;
       int total;
       if (request.mandatoryParamAsBoolean(PARAM_ANALYZED)) {
-        projects = dbClient.ceActivityDao().selectAnalyzedProjects(dbSession, orgUuid, from, to, pagination);
-        total = dbClient.ceActivityDao().countAnalyzedProjects(dbSession, orgUuid, from, to);
+        projects = dbClient.ceActivityDao().selectAnalyzedProjects(dbSession, orgUuid, projectUuid, from, to, pagination);
+        total = dbClient.ceActivityDao().countAnalyzedProjects(dbSession, orgUuid, projectUuid, from, to);
       } else {
-        projects = dbClient.ceActivityDao().selectNotAnalyzedProjects(dbSession, orgUuid, from, to, pagination);
-        total = dbClient.ceActivityDao().countNotAnalyzedProjects(dbSession, orgUuid, from, to);
+        projects = dbClient.ceActivityDao().selectNotAnalyzedProjects(dbSession, orgUuid, projectUuid, from, to, pagination);
+        total = dbClient.ceActivityDao().countNotAnalyzedProjects(dbSession, orgUuid, projectUuid, from, to);
       }
 
       try (JsonWriter json = response.newJsonWriter()) {

@@ -95,7 +95,7 @@ class ProjectsActionIT {
     assertThat(def.isInternal()).isTrue();
     assertThat(def.responseExampleAsString()).isNotEmpty();
     assertThat(def.params()).extracting(WebService.Param::key)
-      .containsOnly("organization", "from", "to", "timeZone", "analyzed", "p", "ps");
+      .containsOnly("organization", "project", "from", "to", "timeZone", "analyzed", "p", "ps");
   }
 
   @Test
@@ -127,6 +127,32 @@ class ProjectsActionIT {
       }
       """.formatted(stale.getProjectDto().getKey(), never.getProjectDto().getKey()));
     assertThat(json).containsOnlyOnce("lastAnalysisAt");
+  }
+
+  @Test
+  void filter_by_project() {
+    assertJson(call().setParam("project", busy.projectKey()).execute().getInput()).isSimilarTo("""
+      {"paging": {"total": 1}, "projects": [{"key": "%s", "analyses": 3}]}
+      """.formatted(busy.projectKey()));
+    assertJson(call().setParam("project", busy.projectKey()).setParam("analyzed", "false").execute().getInput()).isSimilarTo("""
+      {"paging": {"total": 0}, "projects": []}
+      """);
+    assertJson(call().setParam("project", never.projectKey()).setParam("analyzed", "false").execute().getInput()).isSimilarTo("""
+      {"paging": {"total": 1}, "projects": [{"key": "%s", "analyses": 0}]}
+      """.formatted(never.projectKey()));
+    assertJson(call().setParam("project", never.projectKey()).execute().getInput()).isSimilarTo("""
+      {"paging": {"total": 0}, "projects": []}
+      """);
+  }
+
+  @Test
+  void fail_when_project_is_of_another_organization() {
+    ProjectData other = testing.insertProject(testing.insertOrganization("analytics-other-org"));
+    TestRequest request = call().setParam("project", other.projectKey());
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Project '" + other.projectKey() + "' not found");
   }
 
   @Test

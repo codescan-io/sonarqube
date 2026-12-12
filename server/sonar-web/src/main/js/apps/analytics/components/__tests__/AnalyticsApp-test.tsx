@@ -19,6 +19,8 @@
  */
 
 import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { searchProjects } from '../../../../api/components';
 import { getValues } from '../../../../api/settings';
 import handleRequiredAuthorization from '../../../../app/utils/handleRequiredAuthorization';
 import { renderComponent } from '../../../../helpers/testReactTestingUtils';
@@ -33,17 +35,33 @@ jest.mock('../../../../api/settings', () => ({
 
 jest.mock('../../../../app/utils/handleRequiredAuthorization', () => jest.fn());
 
+jest.mock('../../../../api/components', () => ({
+  ...jest.requireActual('../../../../api/components'),
+  searchProjects: jest.fn(),
+}));
+
 // The dashboards load their own data; only the gate in front of them is under test here.
 jest.mock('../ExecutiveBrief', () => {
-  function ExecutiveBrief() {
-    return <div>executive brief</div>;
+  function ExecutiveBrief({ period }: { period: number }) {
+    return (
+      <div>
+        executive brief{' '}
+        <span>scope: {jest.requireActual('../../projectScope').useProjectScope() ?? 'all'}</span>
+        <span>period: {period}</span>
+      </div>
+    );
   }
 
   return { __esModule: true, default: ExecutiveBrief };
 });
 jest.mock('../GovernanceDashboard', () => {
   function GovernanceDashboard() {
-    return <div>governance dashboard</div>;
+    return (
+      <div>
+        governance dashboard{' '}
+        <span>scope: {jest.requireActual('../../projectScope').useProjectScope() ?? 'all'}</span>
+      </div>
+    );
   }
 
   return { __esModule: true, default: GovernanceDashboard };
@@ -76,6 +94,12 @@ function mockFlag(value?: string) {
 beforeEach(() => {
   jest.mocked(getValues).mockReset();
   jest.mocked(handleRequiredAuthorization).mockReset();
+  jest.mocked(searchProjects).mockResolvedValue({
+    components: [{ key: 'shop', name: 'Shop' }],
+    facets: [],
+    organizations: [],
+    paging: { pageIndex: 1, pageSize: 20, total: 1 },
+  } as unknown as Awaited<ReturnType<typeof searchProjects>>);
 });
 
 it('shows the analytics page to an organization admin when the feature is on', async () => {
@@ -115,9 +139,48 @@ it('asks a non-admin to authenticate when the feature is on', async () => {
   expect(screen.queryByText('executive brief')).not.toBeInTheDocument();
 });
 
-function renderAnalyticsApp(organization: Organization) {
+it('scopes the tab to the project in the URL, and every project when none is', async () => {
+  mockFlag('true');
+  renderAnalyticsApp(ADMIN, '?project=shop');
+
+  expect(await screen.findByText('scope: shop')).toBeInTheDocument();
+});
+
+it('starts again from every project when going to another tab or section', async () => {
+  mockFlag('true');
+  const user = userEvent.setup();
+  renderAnalyticsApp(ADMIN, '?project=shop');
+  expect(await screen.findByText('scope: shop')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('link', { name: 'analytics.nav.item.policy' }));
+
+  expect(await screen.findByText('governance dashboard')).toBeInTheDocument();
+  expect(screen.getByText('scope: all')).toBeInTheDocument();
+});
+
+it('shows the last 7 or 30 days, 30 by default', async () => {
+  mockFlag('true');
+  const user = userEvent.setup();
+  renderAnalyticsApp(ADMIN);
+  expect(await screen.findByText('period: 30')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('radio', { name: 'analytics.quality.period.7' }));
+  expect(await screen.findByText('period: 7')).toBeInTheDocument();
+
+  await user.click(screen.getByRole('radio', { name: 'analytics.quality.period.30' }));
+  expect(await screen.findByText('period: 30')).toBeInTheDocument();
+});
+
+it('reads the last 7 days from the URL', async () => {
+  mockFlag('true');
+  renderAnalyticsApp(ADMIN, '?period=7');
+
+  expect(await screen.findByText('period: 7')).toBeInTheDocument();
+});
+
+function renderAnalyticsApp(organization: Organization, search = '') {
   return renderComponent(
     <AnalyticsApp organization={organization} />,
-    '/organizations/acme/analytics',
+    `/organizations/acme/analytics${search}`,
   );
 }

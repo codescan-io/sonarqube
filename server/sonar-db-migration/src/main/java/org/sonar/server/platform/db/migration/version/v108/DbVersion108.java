@@ -85,6 +85,8 @@ public class DbVersion108 implements DbVersion {
       .add(10_8_040, "Create analytics indexes on 'issues' table", CreateAnalyticsIndexesOnIssues.class)
       .add(10_8_041, "Create index on 'root_component_uuid', 'status' and 'created_at' in 'snapshots' table",
         CreateIndexOnSnapshotsRootComponentStatusAndCreatedAt.class)
+      .add(10_8_042, "Create index on 'project_uuid' and 'issue_creation_date' in 'issues' table",
+        CreateIndexOnIssuesProjectUuidAndIssueCreationDate.class)
     ;
   }
 

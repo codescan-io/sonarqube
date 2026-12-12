@@ -20,8 +20,11 @@
 package org.sonar.db.rule;
 
 import com.google.common.annotations.VisibleForTesting;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -266,9 +269,29 @@ public class RuleDao implements Dao {
     }
   }
 
-  /** Rules created from a template that belong to the organization or raised issues on its main branches, by name. */
-  public List<CustomRuleDto> selectCustomRulesForOrganization(DbSession session, String organizationUuid) {
-    return mapper(session).selectCustomRulesForOrganization(organizationUuid);
+  /**
+   * Uuids of the custom rules (created from a template, not removed) that can raise issues in the organization: its own and the
+   * shared ones, which belong to no organization.
+   */
+  public List<String> selectCustomRuleUuidsVisibleToOrganization(DbSession session, String organizationUuid) {
+    return mapper(session).selectCustomRuleUuidsVisibleToOrganization(organizationUuid);
+  }
+
+  /**
+   * Rules created from a template that belong to the organization, and those of {@code otherRuleUuids} (shared custom rules that
+   * raised issues on its main branches, as {@code IssueDao#countCustomRuleIssuesForOrganization} returns them), by name.
+   * The caller passes the rules it already knows of, so that the organization's issues are not read once more to find them.
+   */
+  public List<CustomRuleDto> selectCustomRulesForOrganization(DbSession session, String organizationUuid, Collection<String> otherRuleUuids) {
+    RuleMapper mapper = mapper(session);
+    Map<String, CustomRuleDto> byUuid = new LinkedHashMap<>();
+    mapper.selectCustomRulesOfOrganization(organizationUuid).forEach(rule -> byUuid.put(rule.getUuid(), rule));
+    List<String> others = otherRuleUuids.stream().distinct().filter(uuid -> !byUuid.containsKey(uuid)).toList();
+    executeLargeInputs(others, mapper::selectCustomRulesByUuids).forEach(rule -> byUuid.putIfAbsent(rule.getUuid(), rule));
+    List<CustomRuleDto> rules = new ArrayList<>(byUuid.values());
+    rules.sort(Comparator.comparing(CustomRuleDto::getName, Comparator.nullsFirst(Comparator.naturalOrder()))
+      .thenComparing(CustomRuleDto::getUuid));
+    return rules;
   }
 
   private static RuleMapper mapper(DbSession session) {

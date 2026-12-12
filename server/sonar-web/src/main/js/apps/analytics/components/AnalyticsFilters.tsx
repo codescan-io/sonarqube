@@ -186,7 +186,7 @@ export default function AnalyticsFilters({
 
   return (
     <section className="sw-mb-6">
-      <Toolbar className="sw-flex sw-flex-wrap sw-items-center sw-gap-3 sw-px-4 sw-py-3 sw-rounded-2">
+      <Toolbar className="sw-flex sw-flex-wrap sw-items-center sw-gap-3 sw-px-4 sw-py-3">
         <span className="sw-flex sw-items-center sw-gap-2 sw-typo-semibold sw-mr-2">
           <IconFilter />
           {translate('analytics.filter.title')}
@@ -299,9 +299,14 @@ export default function AnalyticsFilters({
   );
 }
 
+/** The filters, framed like the chart cards below them. */
 const Toolbar = styled.div`
   background-color: ${themeColor('backgroundSecondary')};
-  border: ${themeBorder('default')};
+  border: ${themeBorder('default', 'projectCardBorder')};
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 4%),
+    0 4px 16px rgb(0 0 0 / 4%);
 `;
 
 const Chip = styled.button`
@@ -309,14 +314,14 @@ const Chip = styled.button`
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border: 1px solid var(--echoes-color-border-accent);
+  border: 1px solid var(--echoes-color-border-weak);
   border-radius: 999px;
-  background-color: var(--echoes-color-background-accent-weak-default);
-  color: var(--echoes-color-text-accent);
+  background-color: transparent;
+  color: var(--echoes-color-text-default);
   cursor: pointer;
   font: var(--echoes-typography-text-small-semi-bold);
 
   &:hover {
-    background-color: var(--echoes-color-background-accent-weak-hover);
+    background-color: ${themeColor('dropdownMenuHover')};
   }
 `;

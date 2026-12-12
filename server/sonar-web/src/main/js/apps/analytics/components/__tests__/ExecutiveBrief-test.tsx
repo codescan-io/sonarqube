@@ -219,7 +219,7 @@ it('grades the organization and writes what changed', async () => {
   ).toBeInTheDocument();
 });
 
-it('lists where to act and the leading and lagging teams', async () => {
+it('lists where to act, without a teams section', async () => {
   renderComponent(<ExecutiveBrief organization="acme" period={30} />);
 
   // failing quality gate and 2 critical vulnerabilities
@@ -229,8 +229,8 @@ it('lists where to act and the leading and lagging teams', async () => {
       'analytics.focus.reason.quality_gate_failed · analytics.focus.reason.vulnerabilities.2',
     ),
   ).toBeInTheDocument();
-  expect(screen.getByText('analytics.brief.teams.leading')).toBeInTheDocument();
-  expect(screen.getByText('payments')).toBeInTheDocument();
+  expect(screen.queryByText('analytics.teams.title')).not.toBeInTheDocument();
+  expect(screen.queryByText('analytics.brief.teams.leading')).not.toBeInTheDocument();
 });
 
 it('still writes the brief when CodeScan services do not answer', async () => {

@@ -28,7 +28,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import org.sonar.api.server.ws.Request;
 import org.sonar.api.server.ws.Response;
@@ -68,9 +67,9 @@ public class IssueAuditAction implements AnalyticsWsAction {
   private final AnalyticsWsSupport support;
   private final System2 system2;
   /**
-   * The summary reads every change of the selection. It is computed again for the first page and kept for the next ones,
-   * so paging through the list or exporting it does not read every change once per page. By design, a later page may then
-   * report a total up to a minute older than its rows, or than another server node's.
+   * The summary reads every change of the selection, which takes long on a large organization. It is kept for a minute, for
+   * every page including the first, so reloading the page, paging through the list or exporting it does not read every change
+   * again. By design, a page may then report a total up to a minute older than its rows, or than another server node's.
    */
   private final ShortLivedCache<List<Object>, Summary> summaries;
 
@@ -133,8 +132,7 @@ public class IssueAuditAction implements AnalyticsWsAction {
       List<IssueAuditChangeDto> changes = dbClient.issueChangeDao().selectAuditChangesForOrganization(dbSession, query, pagination);
       List<Object> summaryKey = List.of(organization.getUuid(), period.startMs(), period.endMs(), String.join(",", new TreeSet<>(categories)),
         userUuid == null ? "*" : userUuid, projectUuid == null ? "" : projectUuid, includeAnalysis);
-      Supplier<Summary> computeSummary = () -> summarize(dbSession, query);
-      Summary summary = pagination.getOffset() == 0 ? summaries.refresh(summaryKey, computeSummary) : summaries.get(summaryKey, computeSummary);
+      Summary summary = summaries.get(summaryKey, () -> summarize(dbSession, query));
       Map<String, UserActivity> activities = summary.activities();
 
       Set<String> userUuids = new HashSet<>(activities.keySet());

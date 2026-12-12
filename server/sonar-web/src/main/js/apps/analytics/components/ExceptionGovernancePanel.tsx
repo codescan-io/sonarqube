@@ -38,9 +38,11 @@ import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { getComponentIssuesUrl } from '../../../helpers/urls';
 import { exportFileName, fetchAllPages } from '../csv';
 import { exceptionsTable, userLabel } from '../governance';
+import { scopeParam, useProjectScope } from '../projectScope';
 import { useLoaded } from '../useLoaded';
 import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, STATUS_COLORS } from './charts/colors';
+import CompactToggle from './CompactToggle';
 import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
 import Pagination, { PAGE_SIZES } from './Pagination';
@@ -60,14 +62,23 @@ export default function ExceptionGovernancePanel({
   const [statuses, setStatuses] = React.useState(ALL);
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState<number>(PAGE_SIZES[0]);
+  const project = useProjectScope();
   const { data, error, loading, reload } = useLoaded(
-    () => getExceptions({ organization, statuses, p: page, ps: pageSize, soonDays: SOON_DAYS }),
-    [organization, statuses, page, pageSize],
+    () =>
+      getExceptions({
+        organization,
+        statuses,
+        p: page,
+        ps: pageSize,
+        soonDays: SOON_DAYS,
+        ...scopeParam(project),
+      }),
+    [organization, statuses, page, pageSize, project],
   );
 
   const exportAll = async () => {
     const { items, truncated } = await fetchAllPages((p, ps) =>
-      getExceptions({ organization, statuses, p, ps }).then((r) => ({
+      getExceptions({ organization, statuses, p, ps, ...scopeParam(project) }).then((r) => ({
         items: r.exceptions,
         paging: r.paging,
       })),
@@ -144,21 +155,27 @@ export default function ExceptionGovernancePanel({
       </div>
 
       <ChartCard
+        asOfToday
         action={
           <span className="sw-flex sw-items-center sw-gap-3">
-            <ToggleButton
-              label={translate('analytics.governance.exceptions.status')}
-              onChange={(value: string) => {
-                setStatuses(value);
-                setPage(1);
-              }}
-              options={[
-                { label: translate('all'), value: ALL },
-                { label: translate('issue.issue_status.ACCEPTED'), value: 'ACCEPTED' },
-                { label: translate('issue.issue_status.FALSE_POSITIVE'), value: 'FALSE_POSITIVE' },
-              ]}
-              value={statuses}
-            />
+            <CompactToggle>
+              <ToggleButton
+                label={translate('analytics.governance.exceptions.status')}
+                onChange={(value: string) => {
+                  setStatuses(value);
+                  setPage(1);
+                }}
+                options={[
+                  { label: translate('all'), value: ALL },
+                  { label: translate('issue.issue_status.ACCEPTED'), value: 'ACCEPTED' },
+                  {
+                    label: translate('issue.issue_status.FALSE_POSITIVE'),
+                    value: 'FALSE_POSITIVE',
+                  },
+                ]}
+                value={statuses}
+              />
+            </CompactToggle>
             <ExportCsvButton
               fileName={exportFileName('exceptions', organization)}
               getTable={exportAll}
@@ -191,6 +208,8 @@ export default function ExceptionGovernancePanel({
 function ExceptionsTable({ exceptions }: Readonly<{ exceptions: GovernedException[] }>) {
   return (
     <Table
+      // the widths hold however long a file path is: a path too long for its column is cut short, in full on hover
+      className="sw-table-fixed"
       columnCount={COLUMNS.length}
       columnWidths={COLUMNS}
       header={

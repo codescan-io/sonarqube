@@ -27,6 +27,7 @@ import DateFormatter from '../../../components/intl/DateFormatter';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { ReportGroup } from '../governance';
 import { downloadPdf } from '../pdf';
+import { CustomRange } from '../period';
 import { ANALYTICS_TABS, AnalyticsTab, FULL_REPORT, ReportContext, ReportKind } from '../report';
 import ActivityDashboard from './ActivityDashboard';
 import AnalyticsDashboard from './AnalyticsDashboard';
@@ -42,6 +43,8 @@ interface Props {
   organization: string;
   organizationName: string;
   period: number;
+  /** The range of dates picked on the page, if any: the period then ends on its last day. */
+  range?: CustomRange;
   /** The scan comparison to show, as picked on the page. */
   scan?: ScanSelection;
 }
@@ -169,6 +172,7 @@ export default function AnalyticsReport({
   organization,
   organizationName,
   period,
+  range,
   scan,
 }: Readonly<Props>) {
   const root = React.useRef<HTMLDivElement>(null);
@@ -177,7 +181,9 @@ export default function AnalyticsReport({
   const [progress, setProgress] = React.useState<{ done: number; total: number }>();
   const [failed, setFailed] = React.useState(false);
   const [attempt, setAttempt] = React.useState(0);
-  const periodLabel = translate('analytics.quality.period', String(period));
+  const periodLabel = range
+    ? translateWithParameters('analytics.period.range', range.start, range.end)
+    : translate('analytics.quality.period', String(period));
   const title = titleOf(kind);
   const filePrefix = kind === FULL_REPORT ? 'analytics-report' : `${kind}-report`;
 

@@ -18,8 +18,10 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import styled from '@emotion/styled';
 import {
   ButtonIcon,
+  ButtonSize,
   ButtonVariety,
   IconCheckCircle,
   IconChevronLeft,
@@ -98,7 +100,6 @@ const NAV_GROUPS: NavGroup[] = [
     icon: IconSecurityFinding,
     items: [
       { key: 'findings', section: AnalyticsSection.Findings, tab: AnalyticsTab.Risk },
-      { key: 'posture', section: AnalyticsSection.Posture, tab: AnalyticsTab.Risk },
       { key: 'remediation', section: AnalyticsSection.Remediation, tab: AnalyticsTab.Risk },
     ],
     key: ReportGroup.Security,
@@ -158,6 +159,18 @@ export default function AnalyticsSidebar({
   const current = currentEntry(tab, section);
   const stickyTop = useStickyTop();
 
+  // sits inside the panel: atop the icons when minimized, beside the first heading when open
+  const toggleButton = (
+    <ButtonIcon
+      Icon={collapsed ? IconChevronRight : IconChevronLeft}
+      ariaLabel={toggleLabel}
+      onClick={toggle}
+      size={collapsed ? ButtonSize.Large : undefined}
+      tooltipContent={toggleLabel}
+      variety={ButtonVariety.DefaultGhost}
+    />
+  );
+
   return (
     <div
       className={`sw-shrink-0 sw-sticky ${collapsed ? '' : 'sw-w-abs-250'}`}
@@ -166,29 +179,27 @@ export default function AnalyticsSidebar({
       style={{
         maxHeight: `calc(100vh - ${stickyTop + SIDEBAR_BOTTOM_GAP_PX}px)`,
         overflowY: 'auto',
+        // scrolling the panel to its end does not carry on into the page behind it
+        overscrollBehavior: 'contain',
         top: stickyTop,
       }}
     >
-      <div className={`sw-flex sw-mb-2 ${collapsed ? 'sw-justify-center' : 'sw-justify-end'}`}>
-        <ButtonIcon
-          Icon={collapsed ? IconChevronRight : IconChevronLeft}
-          ariaLabel={toggleLabel}
-          onClick={toggle}
-          tooltipContent={toggleLabel}
-          variety={ButtonVariety.DefaultGhost}
-        />
-      </div>
-
       {collapsed ? (
-        <CollapsedNav onNavigate={onNavigate} tab={tab} />
+        <SubnavigationGroup className="sw-box-border sw-items-center sw-p-2">
+          <BoldIcons className="sw-pb-2">{toggleButton}</BoldIcons>
+          <BoldIcons className="sw-pt-2">
+            <CollapsedNav onNavigate={onNavigate} tab={tab} />
+          </BoldIcons>
+        </SubnavigationGroup>
       ) : (
         <SubnavigationGroup
           aria-label={translate('analytics.page')}
           as="nav"
           className="sw-box-border"
         >
-          {NAV_GROUPS.map((group) => (
+          {NAV_GROUPS.map((group, index) => (
             <NavGroupSection
+              action={index === 0 ? toggleButton : undefined}
               current={current}
               group={group}
               key={group.key}
@@ -222,32 +233,39 @@ function CollapsedNav({
         const label = translate('analytics.tab', value);
         const isCurrent = value === tab;
         return (
-          <ButtonIcon
-            Icon={TAB_ICONS[value]}
-            // the button cannot carry aria-current, so its name says which tab is shown
-            ariaLabel={
-              isCurrent ? translateWithParameters('analytics.nav.current_tab', label) : label
-            }
-            id={getTabId(value)}
-            key={value}
-            onClick={() => onNavigate(value)}
-            tooltipContent={label}
-            tooltipOptions={{ side: TooltipSide.Right }}
-            variety={isCurrent ? ButtonVariety.Primary : ButtonVariety.DefaultGhost}
-          />
+          <NavIcon data-current={isCurrent} key={value}>
+            <ButtonIcon
+              Icon={TAB_ICONS[value]}
+              // the button cannot carry aria-current, so its name says which tab is shown
+              ariaLabel={
+                isCurrent ? translateWithParameters('analytics.nav.current_tab', label) : label
+              }
+              id={getTabId(value)}
+              onClick={() => onNavigate(value)}
+              size={ButtonSize.Large}
+              tooltipContent={label}
+              tooltipOptions={{ side: TooltipSide.Right }}
+              variety={ButtonVariety.DefaultGhost}
+            />
+          </NavIcon>
         );
       })}
     </nav>
   );
 }
 
-/** One audience of the open panel: its heading, the button that downloads its report, and its entries. */
+/**
+ * One audience of the open panel: its heading, the button that downloads its report, any other action for the heading,
+ * and its entries.
+ */
 function NavGroupSection({
+  action,
   current,
   group,
   onDownload,
   onNavigate,
 }: Readonly<{
+  action?: React.ReactNode;
   current?: NavItem;
   group: NavGroup;
   onDownload: Props['onDownload'];
@@ -262,16 +280,19 @@ function NavGroupSection({
           <GroupIcon />
           {groupLabel}
         </span>
-        {group.report && onDownload && (
-          <ButtonIcon
-            Icon={IconDownload}
-            ariaLabel={translateWithParameters('analytics.nav.download', groupLabel)}
-            onClick={() => onDownload(group.report as ReportGroup)}
-            tooltipContent={translateWithParameters('analytics.nav.download', groupLabel)}
-            tooltipOptions={{ side: TooltipSide.Right }}
-            variety={ButtonVariety.DefaultGhost}
-          />
-        )}
+        <span className="sw-flex sw-items-center sw-gap-1">
+          {group.report && onDownload && (
+            <ButtonIcon
+              Icon={IconDownload}
+              ariaLabel={translateWithParameters('analytics.nav.download', groupLabel)}
+              onClick={() => onDownload(group.report as ReportGroup)}
+              tooltipContent={translateWithParameters('analytics.nav.download', groupLabel)}
+              tooltipOptions={{ side: TooltipSide.Right }}
+              variety={ButtonVariety.DefaultGhost}
+            />
+          )}
+          {action}
+        </span>
       </SubnavigationSubheading>
       {group.items.map((item) => {
         const active = item === current;
@@ -290,3 +311,27 @@ function NavGroupSection({
     </div>
   );
 }
+
+/** The minimized panel's icons, larger and heavier than in a button of their own, so each tab reads at a glance. */
+const BoldIcons = styled.div`
+  & button span {
+    font-size: 28px;
+    width: 28px;
+    height: 28px;
+    font-variation-settings: 'wght' 600;
+  }
+`;
+
+/** A tab of the minimized panel: the shown one tinted with the accent, as the open panel marks its entry. */
+const NavIcon = styled.span`
+  display: flex;
+
+  &[data-current='true'] button {
+    background-color: var(--echoes-color-background-accent-weak-default);
+    color: var(--echoes-color-icon-accent);
+  }
+
+  &[data-current='true'] button:hover {
+    background-color: var(--echoes-color-background-accent-weak-hover);
+  }
+`;

@@ -341,24 +341,33 @@ public class IssueDao implements Dao {
     mapper(session).deleteAsNewCodeOnReferenceBranch(issueKey);
   }
 
-  /** Streams the creation date of every issue (not hotspot) of the organization's main branches created in the period. */
-  public void scrollCreationDatesForOrganization(DbSession session, String organizationUuid, long fromDate, long toDate,
-    ResultHandler<Long> handler) {
-    mapper(session).scrollCreationDatesForOrganization(organizationUuid, fromDate, toDate, handler);
+  /**
+   * Streams the creation date of every issue (not hotspot) of the organization's main branches created in the period; only of the
+   * main branch of the project {@code projectUuid} when it is set.
+   */
+  public void scrollCreationDatesForOrganization(DbSession session, String organizationUuid, @Nullable String projectUuid, long fromDate,
+    long toDate, ResultHandler<Long> handler) {
+    mapper(session).scrollCreationDatesForOrganization(organizationUuid, projectUuid, fromDate, toDate, handler);
   }
 
   /**
    * Streams the issues (not hotspots) with a security impact of the organization's main branches that were fixed, and closed,
-   * in the period. Closed issues are deleted after the closed issues retention period.
+   * in the period; only those of the project {@code projectUuid} when it is set. Closed issues are deleted after the closed issues
+   * retention period.
    */
-  public void scrollFixedSecurityIssuesForOrganization(DbSession session, String organizationUuid, long fromDate, long toDate,
-    ResultHandler<SecurityIssueDatesDto> handler) {
-    mapper(session).scrollFixedSecurityIssuesForOrganization(organizationUuid, fromDate, toDate, handler);
+  public void scrollFixedSecurityIssuesForOrganization(DbSession session, String organizationUuid, @Nullable String projectUuid,
+    long fromDate, long toDate, ResultHandler<SecurityIssueDatesDto> handler) {
+    mapper(session).scrollFixedSecurityIssuesForOrganization(organizationUuid, projectUuid, fromDate, toDate, handler);
   }
 
-  /** Streams the unresolved issues (not hotspots) with a security impact of the organization's main branches. */
-  public void scrollOpenSecurityIssuesForOrganization(DbSession session, String organizationUuid, ResultHandler<SecurityIssueDatesDto> handler) {
-    mapper(session).scrollOpenSecurityIssuesForOrganization(organizationUuid, handler);
+  /**
+   * The unresolved issues (not hotspots) with a security impact of the organization's main branches, by severity of that impact.
+   * An issue is past its SLA when it was created before the cutoff of its severity in {@code slaCutoffs}, or before
+   * {@code defaultSlaCutoff} for a severity that is not in it. Only those of the project {@code projectUuid} when it is set.
+   */
+  public List<SecurityOpenIssuesCountDto> countOpenSecurityIssuesForOrganization(DbSession session, String organizationUuid,
+    @Nullable String projectUuid, Map<String, Long> slaCutoffs, long defaultSlaCutoff) {
+    return mapper(session).countOpenSecurityIssuesForOrganization(organizationUuid, projectUuid, slaCutoffs, defaultSlaCutoff);
   }
 
   /**
@@ -414,18 +423,26 @@ public class IssueDao implements Dao {
     return mapper(session).countIssuesClosedOnBranch(branchUuid, fromDate, toDate);
   }
 
-  /** Issues raised by custom rules on the organization's main branches, by rule (the group), type, severity and resolution. */
-  public List<IssueGroupCountDto> countCustomRuleIssuesForOrganization(DbSession session, String organizationUuid) {
-    return mapper(session).countCustomRuleIssuesForOrganization(organizationUuid);
+  /**
+   * Issues raised by the custom rules {@code ruleUuids} on the organization's main branches, by rule (the group), type, severity and
+   * resolution; only on the main branch of the project {@code projectUuid} when it is set.
+   * The issues are read by rule, so the cost follows the custom rules' issues and not every issue of the organization.
+   */
+  public List<IssueGroupCountDto> countCustomRuleIssuesForOrganization(DbSession session, String organizationUuid,
+    @Nullable String projectUuid, Collection<String> ruleUuids) {
+    // a rule's groups are all in the same partition, so the partitions' results never overlap
+    return executeLargeInputs(ruleUuids,
+      uuids -> mapper(session).countCustomRuleIssuesForOrganization(organizationUuid, projectUuid, uuids));
   }
 
   /**
    * Streams the rule, resolution, creation and close dates of the issues raised by custom rules on the organization's main branches
-   * that were created or closed in [{@code fromDate}, {@code toDate}).
+   * that were created or closed in [{@code fromDate}, {@code toDate}); only on the main branch of the project {@code projectUuid}
+   * when it is set.
    */
-  public void scrollCustomRuleIssuesForOrganization(DbSession session, String organizationUuid, long fromDate, long toDate,
-    ResultHandler<AnalyticsIssueDto> handler) {
-    mapper(session).scrollCustomRuleIssuesForOrganization(organizationUuid, fromDate, toDate, handler);
+  public void scrollCustomRuleIssuesForOrganization(DbSession session, String organizationUuid, @Nullable String projectUuid,
+    long fromDate, long toDate, ResultHandler<AnalyticsIssueDto> handler) {
+    mapper(session).scrollCustomRuleIssuesForOrganization(organizationUuid, projectUuid, fromDate, toDate, handler);
   }
 
   private static IssueMapper mapper(DbSession session) {

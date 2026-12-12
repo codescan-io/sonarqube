@@ -61,6 +61,8 @@ import {
   DRILLDOWN_TASK_QUERIES,
   formatDuration,
 } from '../activity';
+import { scopeParam, useProjectScope } from '../projectScope';
+import CompactToggle from './CompactToggle';
 import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
 import { reachableTotal } from './Pagination';
 
@@ -86,14 +88,16 @@ function fetchDrilldownPage({
   organization,
   p,
   period,
+  project,
 }: {
   analyzed: boolean;
   drilldown: Drilldown;
   organization: string;
   p: number;
   period: Props['period'];
+  project?: string;
 }): Promise<Page> {
-  const paging = { organization, p, ps: PAGE_SIZE };
+  const paging = { organization, p, ps: PAGE_SIZE, ...scopeParam(project) };
   if (drilldown === Drilldown.Projects) {
     return getOrganizationProjectActivity({ ...paging, ...period, analyzed }).then((r) => ({
       kind: 'projects',
@@ -138,9 +142,10 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
   // Counts the first-page loads: a next page asked for before the latest one belongs to another list, and is dropped.
   const listLoads = React.useRef(0);
 
+  const project = useProjectScope();
   const fetchPage = React.useCallback(
-    (p: number) => fetchDrilldownPage({ analyzed, drilldown, organization, p, period }),
-    [analyzed, drilldown, organization, period],
+    (p: number) => fetchDrilldownPage({ analyzed, drilldown, organization, p, period, project }),
+    [analyzed, drilldown, organization, period, project],
   );
 
   React.useEffect(() => {
@@ -215,14 +220,16 @@ export default function ActivityDrilldown(props: Readonly<Props>) {
 
       {drilldown === Drilldown.Projects && (
         <div className="sw-mb-4">
-          <ToggleButton
-            onChange={(value) => setAnalyzed(value === true)}
-            options={[
-              { label: translate('analytics.activity.drilldown.analyzed'), value: true },
-              { label: translate('analytics.activity.drilldown.not_analyzed'), value: false },
-            ]}
-            value={analyzed}
-          />
+          <CompactToggle>
+            <ToggleButton
+              onChange={(value) => setAnalyzed(value === true)}
+              options={[
+                { label: translate('analytics.activity.drilldown.analyzed'), value: true },
+                { label: translate('analytics.activity.drilldown.not_analyzed'), value: false },
+              ]}
+              value={analyzed}
+            />
+          </CompactToggle>
         </div>
       )}
 
@@ -329,6 +336,7 @@ function TaskTable({
 }: Readonly<{ showErrors: boolean; tasks: AnalyticsTask[] }>) {
   return (
     <Table
+      className="sw-table-fixed"
       columnCount={TASK_COLUMNS.length}
       columnWidths={TASK_COLUMNS}
       header={
@@ -348,7 +356,13 @@ function TaskTable({
         <TableRow key={task.id}>
           <ContentCell>
             <span className="sw-flex sw-flex-col sw-min-w-0">
-              <Link to={projectLink(task)}>{task.projectName ?? task.projectKey}</Link>
+              <Link
+                className="sw-truncate"
+                title={task.projectName ?? task.projectKey}
+                to={projectLink(task)}
+              >
+                {task.projectName ?? task.projectKey}
+              </Link>
               <Text isSubdued size={TextSize.Small}>
                 {targetLabel(task)}
               </Text>
@@ -399,12 +413,19 @@ function ProjectTable({
       translate('analytics.activity.drilldown.no_recent_analysis')
     );
   const name = (project: AnalyticsProjectActivity) => (
-    <Link to={getProjectUrl(project.key)}>{project.name ?? project.key}</Link>
+    <Link
+      className="sw-truncate"
+      title={project.name ?? project.key}
+      to={getProjectUrl(project.key)}
+    >
+      {project.name ?? project.key}
+    </Link>
   );
 
   if (!analyzed) {
     return (
       <Table
+        className="sw-table-fixed"
         columnCount={NOT_ANALYZED_COLUMNS.length}
         columnWidths={NOT_ANALYZED_COLUMNS}
         header={
@@ -426,6 +447,7 @@ function ProjectTable({
 
   return (
     <Table
+      className="sw-table-fixed"
       columnCount={ANALYZED_COLUMNS.length}
       columnWidths={ANALYZED_COLUMNS}
       header={

@@ -1256,6 +1256,9 @@
     inner join projects p on p.uuid = pb.project_uuid
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
       and i.issue_type &lt;&gt; 4
       and i.issue_creation_date &gt;= #{fromDate,jdbcType=BIGINT}
       and i.issue_creation_date &lt; #{toDate,jdbcType=BIGINT}
@@ -1267,6 +1270,9 @@
     inner join projects p on p.uuid = pb.project_uuid
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
       and i.issue_type &lt;&gt; 4
       and i.issue_creation_date is not null
   </sql>
@@ -1277,17 +1283,31 @@
     <include refid="securityIssuesOfOrganization"/>
       and i.status = 'CLOSED'
       and i.resolution = 'FIXED'
-      <!-- an issue is persisted after it is closed, so this indexed bound keeps every issue of the period -->
-      and i.updated_at &gt;= #{fromDate,jdbcType=BIGINT}
+      <!-- served by issues_project_close_date for each main branch. No bound on updated_at: its index spans every
+           organization of the instance, and the planner could pick it -->
       and i.issue_close_date &gt;= #{fromDate,jdbcType=BIGINT}
       and i.issue_close_date &lt; #{toDate,jdbcType=BIGINT}
   </select>
 
-  <select id="scrollOpenSecurityIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.SecurityIssueDatesDto"
-          fetchSize="${_scrollFetchSize}" resultSetType="FORWARD_ONLY">
-    select ii.severity as severity, i.issue_creation_date as createdAt
-    <include refid="securityIssuesOfOrganization"/>
-      and i.resolution is null
+  <!-- counted in the database: an organization can have many open issues, and only a few figures per severity are needed -->
+  <select id="countOpenSecurityIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.SecurityOpenIssuesCountDto">
+    select t.severity as severity, count(1) as count, sum(t.pastSla) as pastSla, min(t.createdAt) as oldestCreatedAt
+    from (
+      select
+        ii.severity as severity,
+        i.issue_creation_date as createdAt,
+        case
+          <foreach collection="slaCutoffs" index="slaSeverity" item="slaCutoff">
+          when ii.severity = #{slaSeverity,jdbcType=VARCHAR}
+            then case when i.issue_creation_date &lt; #{slaCutoff,jdbcType=BIGINT} then 1 else 0 end
+          </foreach>
+          when i.issue_creation_date &lt; #{defaultSlaCutoff,jdbcType=BIGINT} then 1
+          else 0
+        end as pastSla
+      <include refid="securityIssuesOfOrganization"/>
+        and i.resolution is null
+    ) t
+    group by t.severity
   </select>
 
   <sql id="analyticsIssueColumns">
@@ -1444,21 +1464,36 @@
     inner join projects p on p.uuid = pb.project_uuid
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
       and i.issue_type &lt;&gt; 4
   </sql>
 
-  <!-- groupKey: the rule uuid -->
+  <!-- groupKey: the rule uuid. Read from the custom rules given, through the issues_rule_uuid index, rather than from every issue of
+       the organization's main branches: an organization has few custom rules, and most of its issues are of other rules. -->
   <select id="countCustomRuleIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.IssueGroupCountDto">
     select i.rule_uuid as groupKey, i.issue_type as issueType, i.severity as severity, i.resolution as resolution, count(1) as count
-    <include refid="customRuleIssuesOfOrganization"/>
+    from issues i
+    inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
+    inner join projects p on p.uuid = pb.project_uuid
+    where
+      i.rule_uuid in
+      <foreach collection="ruleUuids" open="(" close=")" item="ruleUuid" separator=",">
+        #{ruleUuid,jdbcType=VARCHAR}
+      </foreach>
+      and p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
+      and i.issue_type &lt;&gt; 4
     group by i.rule_uuid, i.issue_type, i.severity, i.resolution
   </select>
 
   <select id="scrollCustomRuleIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.AnalyticsIssueDto"
           fetchSize="${_scrollFetchSize}" resultSetType="FORWARD_ONLY">
-    <!-- created in the period, then closed in it but created before or after. The closed half is served by the
-         issues_project_close_date index; the created half filters the custom rule issues of each main branch, as no index
-         covers issue_creation_date. Splitting them still keeps one "created or closed" condition from defeating both. -->
+    <!-- created in the period, then closed in it but created before or after. The halves are served by the
+         issues_project_creation_date and issues_project_close_date indexes; one "created or closed" condition would defeat both. -->
     select <include refid="customRuleIssueColumns"/>
     <include refid="customRuleIssuesOfOrganization"/>
       and i.issue_creation_date &gt;= #{fromDate,jdbcType=BIGINT} and i.issue_creation_date &lt; #{toDate,jdbcType=BIGINT}

@@ -54,19 +54,22 @@ it('shows one page of projects at a time', async () => {
   renderTable();
   await user.click(screen.getByRole('button', { name: 'analytics.table.project' }));
 
-  expect(shownProjects()).toHaveLength(10);
+  expect(shownProjects()).toHaveLength(5);
   expect(shownProjects()[0]).toBe('Project 01');
-  expect(screen.getByText('analytics.pagination.range.1.10.30')).toBeInTheDocument();
+  expect(screen.getByText('analytics.pagination.range.1.5.30')).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'analytics.pagination.page.3' }));
-  expect(shownProjects()[0]).toBe('Project 21');
-  expect(screen.getByRole('button', { name: 'analytics.pagination.page.3' })).toHaveAttribute(
+  await user.click(screen.getByRole('button', { name: 'analytics.pagination.page.2' }));
+  expect(shownProjects()[0]).toBe('Project 06');
+  expect(screen.getByRole('button', { name: 'analytics.pagination.page.2' })).toHaveAttribute(
     'aria-current',
     'page',
   );
 
-  await user.click(screen.getByRole('button', { name: 'analytics.pagination.previous' }));
+  await user.click(screen.getByRole('button', { name: 'analytics.pagination.next' }));
   expect(shownProjects()[0]).toBe('Project 11');
+
+  await user.click(screen.getByRole('button', { name: 'analytics.pagination.previous' }));
+  expect(shownProjects()[0]).toBe('Project 06');
 
   await user.click(screen.getByRole('radio', { name: '25' }));
   expect(shownProjects()).toHaveLength(25);
@@ -80,10 +83,10 @@ it('goes back to the first page when searching', async () => {
 
   await user.type(screen.getByRole('searchbox'), 'Project 0');
 
-  expect(shownProjects()).toHaveLength(9);
-  expect(
-    screen.queryByRole('navigation', { name: 'analytics.pagination.label' }),
-  ).not.toBeInTheDocument();
+  // the 9 matches start again on the first page
+  expect(shownProjects()).toHaveLength(5);
+  expect(shownProjects()[0]).toBe('Project 01');
+  expect(screen.getByText('analytics.pagination.range.1.5.9')).toBeInTheDocument();
 });
 
 it('lists the projects without controls in the report', () => {

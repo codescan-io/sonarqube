@@ -20,11 +20,9 @@
 
 import { LinkStandalone, Text } from '@sonarsource/echoes-react';
 import { orderBy } from 'lodash';
-import * as React from 'react';
-import { ClockIcon, FlagErrorIcon, FlagSuccessIcon, FlagWarningIcon } from '~design-system';
 import { translate } from '../../../helpers/l10n';
-import { getOrgIssuesUrl } from '../../../helpers/urls';
 import { TaskStatuses } from '../../../types/tasks';
+import { useScopedIssuesUrl } from '../projectScope';
 import { useIsReport } from '../report';
 import {
   AnalysisStatus,
@@ -44,6 +42,7 @@ import ChartCard from './charts/ChartCard';
 import { ISSUE_TYPE_COLORS, MAGNITUDE_COLOR, STATUS_COLORS } from './charts/colors';
 import Donut from './charts/Donut';
 import StackedBars from './charts/StackedBars';
+import { TASK_STATUS_STYLES } from './charts/taskStatus';
 
 export type ProjectDimension = 'project' | 'qualityGate' | 'taskStatus' | 'recency' | 'tag';
 
@@ -60,17 +59,22 @@ interface Props {
   taskStatuses: Record<string, TaskStatuses>;
 }
 
-const TOP_PROJECTS = 10;
+const TOP_PROJECTS = 5;
 
-const TASK_STATUSES: Array<{ color: string; icon: React.ReactNode; status: TaskStatuses }> = [
-  { color: STATUS_COLORS.success, icon: <FlagSuccessIcon />, status: TaskStatuses.Success },
-  { color: STATUS_COLORS.danger, icon: <FlagErrorIcon />, status: TaskStatuses.Failed },
-  { color: STATUS_COLORS.warning, icon: <FlagWarningIcon />, status: TaskStatuses.Canceled },
-  { color: MAGNITUDE_COLOR, icon: <ClockIcon />, status: TaskStatuses.InProgress },
-  { color: STATUS_COLORS.info, icon: <ClockIcon />, status: TaskStatuses.Pending },
-];
+// The statuses in the order they are listed, each drawn as everywhere else in analytics.
+const TASK_STATUSES = [
+  TaskStatuses.Success,
+  TaskStatuses.Failed,
+  TaskStatuses.Canceled,
+  TaskStatuses.InProgress,
+  TaskStatuses.Pending,
+].map((status) => ({
+  color: TASK_STATUS_STYLES[status].color,
+  status,
+}));
 
 export default function AnalyticsCharts(props: Readonly<Props>) {
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const isReport = useIsReport();
   const { filters, loadingIssues, loadingTasks, matrices, now, onChange, organization } = props;
   const { projectsIgnoring, taskStatuses } = props;
@@ -99,7 +103,7 @@ export default function AnalyticsCharts(props: Readonly<Props>) {
 
   const viewIssues = (
     <LinkStandalone
-      to={getOrgIssuesUrl(
+      to={scopedIssuesUrl(
         {
           resolved: 'false',
           types: filters.type,
@@ -127,6 +131,7 @@ export default function AnalyticsCharts(props: Readonly<Props>) {
         >
           <Donut
             centerLabel={translate('analytics.chart.pass_rate_label')}
+            variant="pie"
             centerValue={
               passed + failed > 0 ? `${Math.round((passed / (passed + failed)) * 100)}%` : '-'
             }
@@ -188,15 +193,13 @@ export default function AnalyticsCharts(props: Readonly<Props>) {
         >
           <BarList
             items={[
-              ...TASK_STATUSES.map(({ color, icon, status }) => ({
+              ...TASK_STATUSES.map(({ color, status }) => ({
                 color,
-                icon,
                 key: status as TaskFilter,
                 label: translate('background_task.status', status),
               })),
               {
                 color: STATUS_COLORS.neutral,
-                icon: undefined,
                 key: NO_TASK as TaskFilter,
                 label: translate('analytics.chart.no_task'),
               },

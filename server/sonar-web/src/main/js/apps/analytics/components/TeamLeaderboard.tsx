@@ -18,10 +18,11 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { useTheme } from '@emotion/react';
 import styled from '@emotion/styled';
 import { Button, ButtonVariety, IconPeople, Text, TextSize } from '@sonarsource/echoes-react';
 import * as React from 'react';
-import { ContentCell, NumericalCell, Table, TableRow } from '~design-system';
+import { ContentCell, NumericalCell, Table, TableRow, themeColor } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
@@ -31,7 +32,7 @@ import { formatHours } from '../roi';
 import { Team, computeTeams, hasTeams } from '../teams';
 import { AnalyticsProject, IssueMatrix, UNTAGGED } from '../utils';
 import ChartCard from './charts/ChartCard';
-import { STATUS_COLORS, tint } from './charts/colors';
+import { STATUS_COLORS } from './charts/colors';
 import InlineBar from './charts/InlineBar';
 import HealthGrade from './HealthGrade';
 
@@ -77,12 +78,14 @@ export default function TeamLeaderboard(props: Readonly<Props>) {
 
   return (
     <ChartCard
+      asOfToday
       className="sw-mb-6"
       description={translate('analytics.teams.description')}
       loading={loading}
       title={translate('analytics.teams.title')}
     >
       <Table
+        className="sw-table-fixed"
         columnCount={COLUMNS.length}
         columnWidths={COLUMNS}
         header={
@@ -132,11 +135,20 @@ function TeamRow({
   team: Team;
 }>) {
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
+  const theme = useTheme();
+  // the selected team is highlighted like a selected row of the charts above
+  const highlight = themeColor('dropdownMenuHover')({ theme });
   return (
-    <TableRow style={selected ? { backgroundColor: tint(STATUS_COLORS.info, 10) } : undefined}>
+    <TableRow style={selected ? { backgroundColor: highlight } : undefined}>
       <ContentCell>
         <span className="sw-flex sw-flex-col sw-min-w-0">
-          <TeamButton aria-pressed={selected} onClick={() => onSelect(team.tag)} type="button">
+          <TeamButton
+            aria-pressed={selected}
+            className="sw-truncate"
+            onClick={() => onSelect(team.tag)}
+            title={name}
+            type="button"
+          >
             {name}
           </TeamButton>
           {(team.failedAnalyses > 0 || team.stale > 0) && (

@@ -40,6 +40,7 @@ public class AnalyticsTaskQuery {
   private final String organizationUuid;
   private final long fromSubmittedAt;
   private final long toSubmittedAt;
+  private String projectUuid;
   private String taskType;
   private List<String> statuses = List.of();
   private Sort sort = Sort.SUBMITTED_AT;
@@ -60,6 +61,17 @@ public class AnalyticsTaskQuery {
 
   public long getToSubmittedAt() {
     return toSubmittedAt;
+  }
+
+  /** Only the tasks of this project when set */
+  @CheckForNull
+  public String getProjectUuid() {
+    return projectUuid;
+  }
+
+  public AnalyticsTaskQuery setProjectUuid(@Nullable String projectUuid) {
+    this.projectUuid = projectUuid;
+    return this;
   }
 
   @CheckForNull

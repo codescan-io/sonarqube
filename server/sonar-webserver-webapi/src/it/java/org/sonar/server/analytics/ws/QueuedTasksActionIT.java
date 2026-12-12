@@ -29,6 +29,7 @@ import org.sonar.db.ce.CeQueueDto;
 import org.sonar.db.component.ProjectData;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.server.exceptions.ForbiddenException;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -74,7 +75,7 @@ class QueuedTasksActionIT {
     assertThat(def.key()).isEqualTo("queued_tasks");
     assertThat(def.isInternal()).isTrue();
     assertThat(def.responseExampleAsString()).isNotEmpty();
-    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "p", "ps");
+    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "project", "p", "ps");
   }
 
   @Test
@@ -97,6 +98,31 @@ class QueuedTasksActionIT {
         ]
       }
       """);
+  }
+
+  @Test
+  void filter_by_project() {
+    ProjectData sibling = testing.insertProject(organization);
+    testing.insertQueued(testing.newTask(project, project.getMainBranchDto(), 900_000L), CeQueueDto.Status.PENDING);
+    testing.insertQueued(testing.newTask(sibling, sibling.getMainBranchDto(), 400_000L), CeQueueDto.Status.PENDING);
+    testing.insertQueued(testing.newTask(sibling, sibling.getMainBranchDto(), 950_000L), CeQueueDto.Status.IN_PROGRESS);
+
+    String json = ws.newRequest().setParam("organization", organization.getKey()).setParam("project", project.projectKey())
+      .execute().getInput();
+
+    assertJson(json).isSimilarTo("""
+      {"paging": {"total": 1}, "tasks": [{"status": "PENDING", "projectKey": "%s", "queueTimeMs": 100000}]}
+      """.formatted(project.projectKey()));
+  }
+
+  @Test
+  void fail_when_project_is_of_another_organization() {
+    ProjectData other = testing.insertProject(testing.insertOrganization("analytics-other-org"));
+    TestRequest request = ws.newRequest().setParam("organization", organization.getKey()).setParam("project", other.projectKey());
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Project '" + other.projectKey() + "' not found");
   }
 
   @Test

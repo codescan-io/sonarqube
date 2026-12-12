@@ -66,6 +66,7 @@ public class TasksAction implements AnalyticsWsAction {
       .setHandler(this);
 
     AnalyticsWsSupport.defineOrganizationParam(action);
+    AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to list only its tasks");
     AnalyticsPeriodParams.define(action);
     action.createParam(PARAM_STATUSES)
       .setDescription("Comma-separated list of statuses. All statuses when omitted.")
@@ -85,10 +86,12 @@ public class TasksAction implements AnalyticsWsAction {
   public void handle(Request request, Response response) throws Exception {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
+      String projectUuid = support.checkProjectUuid(dbSession, organization, request);
       long now = system2.now();
       AnalyticsPeriod period = AnalyticsPeriodParams.parse(request, Interval.DAY, now);
       List<String> statuses = request.paramAsStrings(PARAM_STATUSES);
       AnalyticsTaskQuery query = new AnalyticsTaskQuery(organization.getUuid(), period.startMs(), period.endMs())
+        .setProjectUuid(projectUuid)
         .setTaskType(request.mandatoryParam(PARAM_TYPE))
         .setStatuses(statuses == null ? List.of() : statuses)
         .setSort(toSort(request.mandatoryParam(PARAM_SORT)));

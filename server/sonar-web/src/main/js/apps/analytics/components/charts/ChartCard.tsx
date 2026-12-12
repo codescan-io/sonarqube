@@ -19,13 +19,16 @@
  */
 
 import styled from '@emotion/styled';
-import { Text } from '@sonarsource/echoes-react';
+import { IconClock, Text } from '@sonarsource/echoes-react';
 import classNames from 'classnames';
 import * as React from 'react';
 import { Card } from '~design-system';
+import { translate } from '../../../../helpers/l10n';
 
 interface Props {
   action?: React.ReactNode;
+  /** Whether it shows the current state, which the period picked does not change. */
+  asOfToday?: boolean;
   children: React.ReactNode;
   className?: string;
   description?: string;
@@ -38,19 +41,28 @@ interface Props {
  * so the layout never jumps.
  */
 export default function ChartCard(props: Readonly<Props>) {
-  const { action, children, className, description, loading = false, title } = props;
+  const { action, asOfToday, children, className, description, loading = false, title } = props;
   return (
     <Frame className={classNames('sw-flex sw-flex-col sw-gap-5 sw-min-w-0', className)}>
-      <div className="sw-flex sw-items-start sw-justify-between sw-gap-4">
-        <div>
-          <Title className="sw-heading-sm">{title}</Title>
+      {/* the action moves under the title when both do not fit side by side */}
+      <div className="sw-flex sw-flex-wrap sw-items-start sw-justify-between sw-gap-4">
+        <TitleBlock>
+          <div className="sw-flex sw-flex-wrap sw-items-center sw-gap-x-3">
+            <Title className="sw-heading-sm">{title}</Title>
+            {asOfToday && (
+              <AsOfToday title={translate('analytics.as_of_today.info')}>
+                <IconClock />
+                {translate('analytics.as_of_today')}
+              </AsOfToday>
+            )}
+          </div>
           {description && (
             <Text as="p" className="sw-mt-3" isSubdued>
               {description}
             </Text>
           )}
-        </div>
-        {action && <div className="sw-shrink-0">{action}</div>}
+        </TitleBlock>
+        {action && <div className="sw-shrink-0 sw-max-w-full sw-overflow-x-auto">{action}</div>}
       </div>
       <div
         aria-busy={loading}
@@ -61,6 +73,27 @@ export default function ChartCard(props: Readonly<Props>) {
     </Frame>
   );
 }
+
+/** A small neutral pill next to the title, set apart from the accent of the title bar. */
+const AsOfToday = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  margin-bottom: 8px;
+  border: 1px solid var(--echoes-color-border-weak);
+  border-radius: 999px;
+  color: var(--echoes-color-text-subdued);
+  font: var(--echoes-typography-text-small-medium);
+  white-space: nowrap;
+`;
+
+/** Takes the room the action leaves, but never less than this, or the action wraps under it. */
+const TitleBlock = styled.div`
+  flex: 1 1 0;
+  min-width: 16rem;
+`;
 
 const Frame = styled(Card)`
   border-radius: 12px;

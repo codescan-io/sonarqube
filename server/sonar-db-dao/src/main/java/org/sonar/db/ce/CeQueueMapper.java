@@ -95,9 +95,11 @@ public interface CeQueueMapper {
 
   List<PrOrBranchTask> selectOldestPendingPrOrBranch();
 
-  List<CeQueueStatusCount> countByStatusForOrganization(@Param("organizationUuid") String organizationUuid);
+  List<CeQueueStatusCount> countByStatusForOrganization(@Param("organizationUuid") String organizationUuid,
+    @Nullable @Param("projectUuid") String projectUuid);
 
   List<AnalyticsProjectTaskStatusDto> selectStatusesForOrganization(@Param("organizationUuid") String organizationUuid);
 
-  List<AnalyticsTaskDto> selectForOrganizationAnalytics(@Param("organizationUuid") String organizationUuid, @Param("pagination") Pagination pagination);
+  List<AnalyticsTaskDto> selectForOrganizationAnalytics(@Param("organizationUuid") String organizationUuid,
+    @Nullable @Param("projectUuid") String projectUuid, @Param("pagination") Pagination pagination);
 }

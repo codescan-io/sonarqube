@@ -19,6 +19,8 @@
  */
 package org.sonar.server.analytics.ws;
 
+import javax.annotation.CheckForNull;
+import org.sonar.api.server.ws.Request;
 import org.sonar.api.server.ws.WebService;
 import org.sonar.db.DbClient;
 import org.sonar.db.DbSession;
@@ -43,6 +45,7 @@ public class AnalyticsWsSupport {
   public static final String FEATURE_FLAG_PROPERTY = "codescan.cloud.analytics.enabled";
 
   static final String PARAM_ORGANIZATION = "organization";
+  static final String PARAM_PROJECT = "project";
 
   private final DbClient dbClient;
   private final UserSession userSession;
@@ -57,6 +60,24 @@ public class AnalyticsWsSupport {
       .setDescription("Organization key")
       .setRequired(true)
       .setExampleValue("my-org");
+  }
+
+  /** The optional key of a project of the organization, to narrow every figure of the action down to that project. */
+  static void defineProjectParam(WebService.NewAction action, String description) {
+    action.createParam(PARAM_PROJECT)
+      .setDescription(description)
+      .setExampleValue("my-project");
+  }
+
+  /**
+   * The uuid of the project given by {@link #PARAM_PROJECT}, null when the parameter is not set. A project that does not exist
+   * or that is not of the organization is not found.
+   */
+  @CheckForNull
+  String checkProjectUuid(DbSession dbSession, OrganizationDto organization, Request request) {
+    String projectKey = request.param(PARAM_PROJECT);
+    return projectKey == null ? null
+      : AnalyticsIssues.checkProjectOfOrganization(dbClient, dbSession, organization, projectKey).getUuid();
   }
 
   OrganizationDto checkCanViewAnalytics(DbSession dbSession, String organizationKey) {

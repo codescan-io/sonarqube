@@ -34,6 +34,7 @@ import org.sonar.db.component.SnapshotDto;
 import org.sonar.db.metric.MetricDto;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.server.exceptions.ForbiddenException;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -81,7 +82,7 @@ class QualityTrendActionIT {
     assertThat(def.key()).isEqualTo("quality_trend");
     assertThat(def.isInternal()).isTrue();
     assertThat(def.responseExampleAsString()).isNotEmpty();
-    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "from", "to", "timeZone", "interval");
+    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "project", "from", "to", "timeZone", "interval");
   }
 
   @Test
@@ -150,6 +151,37 @@ class QualityTrendActionIT {
         ]
       }
       """);
+  }
+
+  @Test
+  void filter_by_project() {
+    ProjectData improving = testing.insertProject(organization);
+    analysis(improving.getMainBranchDto(), "2026-10-01", "ERROR", 30);
+    analysis(improving.getMainBranchDto(), "2026-10-13", "OK", 12);
+    ProjectData steady = testing.insertProject(organization);
+    analysis(steady.getMainBranchDto(), "2026-10-12", "OK", 5);
+
+    String json = call().setParam("project", improving.projectKey()).execute().getInput();
+
+    assertJson(json).withStrictArrayOrder().isSimilarTo("""
+      {
+        "timeline": [
+          {"date": "2026-10-12", "projects": 1, "passed": 0, "failed": 1, "openIssues": 30},
+          {"date": "2026-10-13", "projects": 1, "passed": 1, "failed": 0, "openIssues": 12},
+          {"date": "2026-10-14", "projects": 1, "passed": 1, "failed": 0, "openIssues": 12}
+        ]
+      }
+      """);
+  }
+
+  @Test
+  void fail_when_project_is_of_another_organization() {
+    ProjectData other = testing.insertProject(testing.insertOrganization("analytics-other-org"));
+    TestRequest request = call().setParam("project", other.projectKey());
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Project '" + other.projectKey() + "' not found");
   }
 
   @Test

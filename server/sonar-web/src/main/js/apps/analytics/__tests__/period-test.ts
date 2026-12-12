@@ -24,6 +24,7 @@ import {
   fromFirstActivity,
   fromFirstAnalysis,
   parsePeriod,
+  parseRange,
   periodStart,
   withCurrent,
 } from '../period';
@@ -42,9 +43,32 @@ const point = (date: string, projects: number, openIssues = 0): QualityTrendPoin
 });
 
 it('reads the period from the URL', () => {
-  expect(parsePeriod('90')).toBe(90);
+  expect(parsePeriod('7')).toBe(7);
+  expect(parsePeriod('30')).toBe(30);
+  // periods no longer offered fall back to the default
+  expect(parsePeriod('90')).toBe(DEFAULT_ANALYTICS_PERIOD);
   expect(parsePeriod('45')).toBe(DEFAULT_ANALYTICS_PERIOD);
   expect(parsePeriod(null)).toBe(DEFAULT_ANALYTICS_PERIOD);
+});
+
+it('reads a picked range of up to 31 days, today at the latest, from the URL', () => {
+  const now = new Date(2026, 11, 11, 15, 0);
+  expect(parseRange('2026-11-11', '2026-12-11', now)).toEqual({
+    days: 31,
+    end: '2026-12-11',
+    start: '2026-11-11',
+  });
+  expect(parseRange('2026-12-01', '2026-12-01', now)).toEqual({
+    days: 1,
+    end: '2026-12-01',
+    start: '2026-12-01',
+  });
+  // longer than 31 days, reversed, in the future, malformed or incomplete
+  expect(parseRange('2026-11-10', '2026-12-11', now)).toBeUndefined();
+  expect(parseRange('2026-12-05', '2026-12-01', now)).toBeUndefined();
+  expect(parseRange('2026-12-10', '2026-12-12', now)).toBeUndefined();
+  expect(parseRange('2026-13-01', '2026-12-01', now)).toBeUndefined();
+  expect(parseRange('2026-12-01', null, now)).toBeUndefined();
 });
 
 it('sets the last point of the trend to the issues as they are now', () => {

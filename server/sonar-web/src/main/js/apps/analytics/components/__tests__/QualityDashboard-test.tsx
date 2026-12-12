@@ -209,7 +209,7 @@ it('breaks findings down by severity, then by type, and the other way round', as
     }),
   ).toBeInTheDocument();
 
-  await user.click(screen.getByRole('radio', { name: 'analytics.governance.security.by_type' }));
+  await user.click(screen.getByRole('radio', { name: 'analytics.governance.security.by_type.short' }));
   await user.click(screen.getByRole('button', { name: /^issue\.type\.SECURITY_HOTSPOT\.plural/ }));
   expect(
     screen.getByRole('heading', {

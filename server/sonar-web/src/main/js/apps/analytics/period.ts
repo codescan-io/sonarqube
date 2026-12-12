@@ -18,17 +18,81 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+import { differenceInCalendarDays, format, isValid, parseISO, startOfDay } from 'date-fns';
+import * as React from 'react';
 import { QualityTrendPoint, TypeSeverityCounts, getProjectIssues } from '../../api/analytics';
 import { countOf, sumTypeSeverity } from './governance';
+import { inScope } from './projectScope';
 import { SEVERITIES } from './utils';
 
 /** The periods the page offers. One period applies to every tab, so switching tabs never changes it. */
-export const ANALYTICS_PERIODS = [7, 30, 90, 180] as const;
+export const ANALYTICS_PERIODS = [7, 30] as const;
 export type AnalyticsPeriod = (typeof ANALYTICS_PERIODS)[number];
 export const DEFAULT_ANALYTICS_PERIOD: AnalyticsPeriod = 30;
 
+/** The longest range of dates that can be picked, both days included. */
+export const MAX_CUSTOM_DAYS = 31;
+
+/** URL parameters of a picked range of dates, both days included, as yyyy-MM-dd. */
+export const FROM_PARAM = 'from';
+export const TO_PARAM = 'to';
+
+const DAY_FORMAT = 'yyyy-MM-dd';
+
 export function parsePeriod(value: string | null): AnalyticsPeriod {
   return ANALYTICS_PERIODS.find((days) => String(days) === value) ?? DEFAULT_ANALYTICS_PERIOD;
+}
+
+export function formatDay(date: Date) {
+  return format(date, DAY_FORMAT);
+}
+
+/** A range of dates the page shows: its length in days, both ends included, and its last day. */
+export interface CustomRange {
+  days: number;
+  /** The last day of the range, as yyyy-MM-dd. */
+  end: string;
+  /** The first day of the range, as yyyy-MM-dd. */
+  start: string;
+}
+
+/**
+ * The range named by a URL, when it is one the page can show: two days in order, neither after today, at most
+ * {@link MAX_CUSTOM_DAYS} days long.
+ */
+export function parseRange(
+  from: string | null,
+  to: string | null,
+  now = new Date(),
+): CustomRange | undefined {
+  if (from === null || to === null) {
+    return undefined;
+  }
+  const start = parseISO(from);
+  const end = parseISO(to);
+  if (!isValid(start) || !isValid(end) || end > startOfDay(now)) {
+    return undefined;
+  }
+  const days = differenceInCalendarDays(end, start) + 1;
+  if (days < 1 || days > MAX_CUSTOM_DAYS) {
+    return undefined;
+  }
+  return { days, end: formatDay(end), start: formatDay(start) };
+}
+
+/**
+ * The last day of the period every tab shows, as yyyy-MM-dd: a picked range's; undefined for the last days up to
+ * today. Provided by the page and by the PDF report, next to the period's length in days.
+ */
+export const PeriodEndContext = React.createContext<string | undefined>(undefined);
+
+export function usePeriodEnd() {
+  return React.useContext(PeriodEndContext);
+}
+
+/** The day the period ends on, to compute its start from: the picked range's last day, else today. */
+export function periodEndDate(end: string | undefined, now = new Date()) {
+  return end === undefined ? now : parseISO(end);
 }
 
 /** Unresolved issues of every main branch as they are now, security hotspots to review included. */
@@ -37,7 +101,10 @@ export interface CurrentIssues {
   matrix: TypeSeverityCounts;
 }
 
-export async function fetchCurrentIssues(organization: string): Promise<CurrentIssues> {
+export async function fetchCurrentIssues(
+  organization: string,
+  project?: string,
+): Promise<CurrentIssues> {
   // The counts include hotspots to review, but the effort does not: the server adds up the effort of every type it
   // counts, and the trend's remediation effort, like the issues page's, leaves hotspots out. Both answers are cached and
   // shared with the other tabs.
@@ -45,9 +112,13 @@ export async function fetchCurrentIssues(organization: string): Promise<CurrentI
     getProjectIssues(organization, true),
     getProjectIssues(organization),
   ]);
+  // one project's share of the organization's answer: the same cached call serves every scope
   return {
-    effortMinutes: issuesOnly.projects.reduce((sum, { effortMinutes }) => sum + effortMinutes, 0),
-    matrix: sumTypeSeverity(withHotspots.projects),
+    effortMinutes: inScope(issuesOnly.projects, project).reduce(
+      (sum, { effortMinutes }) => sum + effortMinutes,
+      0,
+    ),
+    matrix: sumTypeSeverity(inScope(withHotspots.projects, project)),
   };
 }
 

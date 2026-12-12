@@ -29,15 +29,6 @@
         "VULNERABILITY": 412,
         "CODE_SMELL": 49688,
         "SECURITY_HOTSPOT": 640
-      },
-      "securityProjects": 410,
-      "secureProjects": 407,
-      "securityBySeverity": {
-        "BLOCKER": 1,
-        "HIGH": 4,
-        "MEDIUM": 12,
-        "LOW": 20,
-        "INFO": 2
       }
     },
     {
@@ -63,15 +54,6 @@
         "VULNERABILITY": 398,
         "CODE_SMELL": 49402,
         "SECURITY_HOTSPOT": 628
-      },
-      "securityProjects": 412,
-      "secureProjects": 410,
-      "securityBySeverity": {
-        "BLOCKER": 1,
-        "HIGH": 4,
-        "MEDIUM": 12,
-        "LOW": 20,
-        "INFO": 2
       }
     },
     {
@@ -97,15 +79,6 @@
         "VULNERABILITY": 371,
         "CODE_SMELL": 48501,
         "SECURITY_HOTSPOT": 616
-      },
-      "securityProjects": 415,
-      "secureProjects": 412,
-      "securityBySeverity": {
-        "BLOCKER": 1,
-        "HIGH": 4,
-        "MEDIUM": 12,
-        "LOW": 20,
-        "INFO": 2
       }
     },
     {
@@ -131,15 +104,6 @@
         "VULNERABILITY": 360,
         "CODE_SMELL": 48030,
         "SECURITY_HOTSPOT": 604
-      },
-      "securityProjects": 418,
-      "secureProjects": 416,
-      "securityBySeverity": {
-        "BLOCKER": 1,
-        "HIGH": 4,
-        "MEDIUM": 12,
-        "LOW": 20,
-        "INFO": 2
       }
     }
   ]

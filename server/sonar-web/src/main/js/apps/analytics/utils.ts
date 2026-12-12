@@ -89,9 +89,16 @@ const PROJECTS_PAGE_SIZE = 500;
 // Pages of api/components/search_projects requested at the same time.
 const PROJECTS_PAGE_CONCURRENCY = 4;
 
-export async function fetchOrganizationProjects(organization: string) {
+export async function fetchOrganizationProjects(organization: string, project?: string) {
   const fetchPage = (page: number) =>
-    searchProjects({ organization, f: 'analysisDate', p: page, ps: PROJECTS_PAGE_SIZE });
+    searchProjects({
+      organization,
+      f: 'analysisDate',
+      // scoped to one project, only the projects matching its key are asked for: one short page, not the whole list
+      filter: project === undefined ? undefined : `query = "${project.replace(/"/g, '')}"`,
+      p: page,
+      ps: PROJECTS_PAGE_SIZE,
+    });
 
   // The quality gates come in one call, next to the first page of projects.
   const [firstPage, qualityGates] = await Promise.all([
@@ -111,6 +118,8 @@ export async function fetchOrganizationProjects(organization: string) {
   });
   const projects: AnalyticsProject[] = pages
     .flatMap(({ components }) => components)
+    // the key query also matches other keys and names containing it
+    .filter(({ key }) => project === undefined || key === project)
     .map(({ analysisDate, key, name, tags }) => ({
       analysisDate,
       key,
@@ -118,7 +127,7 @@ export async function fetchOrganizationProjects(organization: string) {
       status: statuses[key] ?? AnalysisStatus.NotAvailable,
       tags: tags ?? [],
     }));
-  return { projects, total };
+  return { projects, total: project === undefined ? total : projects.length };
 }
 
 function chunkPages(pages: number[]) {

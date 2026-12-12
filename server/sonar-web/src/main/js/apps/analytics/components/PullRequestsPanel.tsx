@@ -32,6 +32,7 @@ import {
 } from '../../../api/codescan-analytics';
 import DateTimeFormatter from '../../../components/intl/DateTimeFormatter';
 import { hasMessage, translate, translateWithParameters } from '../../../helpers/l10n';
+import { useProjectScope } from '../projectScope';
 import { useIsReport } from '../report';
 import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR } from './charts/colors';
@@ -59,7 +60,62 @@ function pullRequestsUrl(projectKey: string) {
  * GitHub, GitLab or Bitbucket, and projects scanned from the customer's own CI. Built on CodeScan's own data,
  * so it stays hidden when CodeScan's services do not answer.
  */
+/** Pages read when looking for one project's pull requests: the service lists every project and has no project filter. */
+const SCOPE_PAGE_SIZE = 500;
+
+/**
+ * One project's pull request figures, as the service would answer for an organization of that project alone. The
+ * service only answers for the whole organization, so its project list is read until the project is found; the
+ * figures by integration type are then that project's own.
+ */
+async function fetchProjectPullRequests(
+  organization: string,
+  project: string,
+  days: number,
+  type: string | undefined,
+): Promise<PullRequestAnalytics> {
+  let page = 1;
+  let first: PullRequestAnalytics | undefined;
+  let row: PullRequestProjectStats | undefined;
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop -- pages are read one after the other, until the project is found
+    const result = await getPullRequestAnalytics({
+      organizationKey: organization,
+      days,
+      page,
+      pageSize: SCOPE_PAGE_SIZE,
+    });
+    first = first ?? result;
+    row = result.projects.find(({ projectKey }) => projectKey === project);
+    if (
+      row !== undefined ||
+      page * SCOPE_PAGE_SIZE >= result.total ||
+      result.projects.length === 0
+    ) {
+      break;
+    }
+    page += 1;
+  }
+  const byType = row
+    ? [
+        {
+          analyses: row.analyses,
+          failedAnalyses: row.failedAnalyses,
+          failedJobs: row.failedJobs,
+          projects: 1,
+          projectsWithPullRequests: row.pullRequestsReceived + row.pullRequestsAnalyzed > 0 ? 1 : 0,
+          pullRequestsAnalyzed: row.pullRequestsAnalyzed,
+          pullRequestsReceived: row.pullRequestsReceived,
+          type: row.type,
+        },
+      ]
+    : [];
+  const projects = row && (type === undefined || row.type === type) ? [row] : [];
+  return { byType, days: first.days, projects, total: projects.length };
+}
+
 export default function PullRequestsPanel({ days, organization }: Readonly<Props>) {
+  const project = useProjectScope();
   const isReport = useIsReport();
   const [type, setType] = React.useState<string>();
   const [data, setData] = React.useState<PullRequestAnalytics>();
@@ -71,13 +127,16 @@ export default function PullRequestsPanel({ days, organization }: Readonly<Props
   React.useEffect(() => {
     let active = true;
     setLoading(true);
-    getPullRequestAnalytics({
-      organizationKey: organization,
-      days,
-      type,
-      page: 1,
-      pageSize: PAGE_SIZE,
-    }).then(
+    (project === undefined
+      ? getPullRequestAnalytics({
+          organizationKey: organization,
+          days,
+          type,
+          page: 1,
+          pageSize: PAGE_SIZE,
+        })
+      : fetchProjectPullRequests(organization, project, days, type)
+    ).then(
       (result) => {
         if (active) {
           setData(result);
@@ -96,7 +155,7 @@ export default function PullRequestsPanel({ days, organization }: Readonly<Props
     return () => {
       active = false;
     };
-  }, [organization, days, type]);
+  }, [organization, days, type, project]);
 
   const loadMore = () => {
     setLoading(true);
@@ -129,7 +188,8 @@ export default function PullRequestsPanel({ days, organization }: Readonly<Props
       <ByTypeCard data={data} loading={loading} onTypeChange={setType} type={type} />
       <ByProjectCard
         loading={loading}
-        onLoadMore={isReport ? undefined : loadMore}
+        // scoped to a project, its one row is all there is
+        onLoadMore={isReport || project !== undefined ? undefined : loadMore}
         rows={rows}
         total={data.total}
         type={type}
@@ -165,6 +225,7 @@ function ByTypeCard({
       title={translate('analytics.pr.by_type')}
     >
       <Table
+        className="sw-table-fixed"
         columnCount={TYPE_COLUMNS.length}
         columnWidths={TYPE_COLUMNS}
         header={
@@ -253,6 +314,7 @@ function ByProjectCard({
       ) : (
         <>
           <Table
+            className="sw-table-fixed"
             columnCount={PROJECT_COLUMNS.length}
             columnWidths={PROJECT_COLUMNS}
             header={
@@ -290,7 +352,11 @@ function ProjectRow({ max, project }: Readonly<{ max: number; project: PullReque
   return (
     <TableRow>
       <ContentCell>
-        <Link to={pullRequestsUrl(project.projectKey)}>
+        <Link
+          className="sw-truncate"
+          title={project.projectName ?? project.projectKey}
+          to={pullRequestsUrl(project.projectKey)}
+        >
           {project.projectName ?? project.projectKey}
         </Link>
       </ContentCell>

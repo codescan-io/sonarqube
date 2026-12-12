@@ -76,6 +76,7 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
       .setResponseExample(getClass().getResource("security_remediation-example.json"))
       .setHandler(this);
     AnalyticsWsSupport.defineOrganizationParam(action);
+    AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to cover only the issues of its main branch");
     AnalyticsPeriodParams.define(action);
     action.createParam(PARAM_INTERVAL)
       .setDescription("Size of the buckets")
@@ -91,15 +92,16 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
   public void handle(Request request, Response response) throws Exception {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
+      String projectUuid = support.checkProjectUuid(dbSession, organization, request);
       long now = system2.now();
       Interval interval = Interval.valueOf(request.mandatoryParam(PARAM_INTERVAL).toUpperCase(Locale.ENGLISH));
       AnalyticsPeriod period = AnalyticsPeriodParams.parse(request, interval, now);
 
       SecurityRemediationAggregator aggregator = new SecurityRemediationAggregator(period, parseSlaDays(request.param(PARAM_SLA_DAYS)), now);
-      dbClient.issueDao().scrollFixedSecurityIssuesForOrganization(dbSession, organization.getUuid(), aggregator.scrollFromMs(),
+      dbClient.issueDao().scrollFixedSecurityIssuesForOrganization(dbSession, organization.getUuid(), projectUuid, aggregator.scrollFromMs(),
         aggregator.scrollToMs(), context -> aggregator.addFixed(context.getResultObject()));
-      dbClient.issueDao().scrollOpenSecurityIssuesForOrganization(dbSession, organization.getUuid(),
-        context -> aggregator.addOpen(context.getResultObject()));
+      dbClient.issueDao().countOpenSecurityIssuesForOrganization(dbSession, organization.getUuid(), projectUuid, aggregator.openSlaCutoffs(),
+        aggregator.defaultOpenSlaCutoff()).forEach(aggregator::addOpen);
 
       int retentionDays = configuration.getInt(DAYS_BEFORE_DELETING_CLOSED_ISSUES).orElse(DEFAULT_RETENTION_DAYS);
       LocalDate completeFrom = Instant.ofEpochMilli(now).atZone(period.zone()).toLocalDate().minusDays(retentionDays);

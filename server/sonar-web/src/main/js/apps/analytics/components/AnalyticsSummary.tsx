@@ -19,11 +19,11 @@
  */
 
 import {
+  IconBug,
   IconCalendar,
   IconCheckCircle,
   IconError,
   IconProject,
-  IconWarning,
 } from '@sonarsource/echoes-react';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
@@ -93,7 +93,9 @@ export default function AnalyticsSummary(props: Readonly<Props>) {
         {format(countStatus(AnalysisStatus.Passed))}
       </StatTile>
       <StatTile
-        color={STATUS_COLORS.danger}
+        color={
+          countStatus(AnalysisStatus.Failed) > 0 ? STATUS_COLORS.danger : STATUS_COLORS.success
+        }
         icon={<IconError />}
         info={translate('analytics.summary.failed.info')}
         label={translate('analytics.summary.failed')}
@@ -103,8 +105,8 @@ export default function AnalyticsSummary(props: Readonly<Props>) {
         {format(countStatus(AnalysisStatus.Failed))}
       </StatTile>
       <StatTile
-        color={STATUS_COLORS.warning}
-        icon={<IconWarning />}
+        color={MAGNITUDE_COLOR}
+        icon={<IconBug />}
         info={translate('analytics.summary.total_issues.info')}
         label={translate('analytics.summary.total_issues')}
         loading={loading}

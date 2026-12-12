@@ -59,6 +59,7 @@ public class QueuedTasksAction implements AnalyticsWsAction {
       .setResponseExample(getClass().getResource("queued_tasks-example.json"))
       .setHandler(this);
     AnalyticsWsSupport.defineOrganizationParam(action);
+    AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to list only its tasks");
     AnalyticsJson.definePaging(action);
   }
 
@@ -66,10 +67,11 @@ public class QueuedTasksAction implements AnalyticsWsAction {
   public void handle(Request request, Response response) throws Exception {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
+      String projectUuid = support.checkProjectUuid(dbSession, organization, request);
       long now = system2.now();
       Pagination pagination = AnalyticsJson.pagination(request);
-      List<AnalyticsTaskDto> tasks = dbClient.ceQueueDao().selectForOrganizationAnalytics(dbSession, organization.getUuid(), pagination);
-      int total = dbClient.ceQueueDao().countByStatusForOrganization(dbSession, organization.getUuid()).stream()
+      List<AnalyticsTaskDto> tasks = dbClient.ceQueueDao().selectForOrganizationAnalytics(dbSession, organization.getUuid(), projectUuid, pagination);
+      int total = dbClient.ceQueueDao().countByStatusForOrganization(dbSession, organization.getUuid(), projectUuid).stream()
         .mapToInt(CeQueueStatusCount::getTotal)
         .sum();
 

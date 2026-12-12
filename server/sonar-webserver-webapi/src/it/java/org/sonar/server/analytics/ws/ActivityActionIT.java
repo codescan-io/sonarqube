@@ -35,6 +35,7 @@ import org.sonar.db.component.ProjectData;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.server.exceptions.BadRequestException;
 import org.sonar.server.exceptions.ForbiddenException;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -83,7 +84,7 @@ class ActivityActionIT {
     assertThat(def.isInternal()).isTrue();
     assertThat(def.isPost()).isFalse();
     assertThat(def.responseExampleAsString()).isNotEmpty();
-    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "from", "to", "timeZone", "interval");
+    assertThat(def.params()).extracting(WebService.Param::key).containsOnly("organization", "project", "from", "to", "timeZone", "interval");
   }
 
   @Test
@@ -217,6 +218,35 @@ class ActivityActionIT {
     assertThatThrownBy(request::execute)
       .isInstanceOf(ForbiddenException.class)
       .hasMessage("Insufficient privileges");
+  }
+
+  @Test
+  void filter_by_project() {
+    ProjectData otherProject = testing.insertProject(organization);
+    insert(main, "2026-10-14", Status.SUCCESS, 1_000L, 100L);
+    insert(otherProject.getMainBranchDto(), otherProject, "2026-10-14", Status.FAILED, 2_000L, 100L);
+
+    assertJson(call("2026-10-14", "2026-10-14").execute().getInput()).isSimilarTo("""
+      {"totalProjects": 2, "analyses": {"total": 2, "success": 1, "failed": 1, "projects": 2}}
+      """);
+    assertJson(call("2026-10-14", "2026-10-14").setParam("project", project.projectKey()).execute().getInput()).isSimilarTo("""
+      {
+        "totalProjects": 1,
+        "analyses": {"total": 1, "success": 1, "failed": 0, "projects": 1, "avgExecutionTimeMs": 1000},
+        "taskTypes": [{"type": "REPORT", "total": 1, "success": 1}],
+        "targets": [{"target": "MAIN", "total": 1, "projects": 1}]
+      }
+      """);
+  }
+
+  @Test
+  void fail_when_project_is_of_another_organization() {
+    ProjectData other = testing.insertProject(testing.insertOrganization("analytics-other-org"));
+    TestRequest request = call("2026-10-13", "2026-10-14").setParam("project", other.projectKey());
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Project '" + other.projectKey() + "' not found");
   }
 
   @Test

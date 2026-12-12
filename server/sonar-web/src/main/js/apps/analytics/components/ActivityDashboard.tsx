@@ -48,6 +48,8 @@ import {
   getChange,
   getSuccessRate,
 } from '../activity';
+import { periodEndDate, usePeriodEnd } from '../period';
+import { scopeParam, useProjectScope } from '../projectScope';
 import { useIsReport } from '../report';
 import ActivityDrilldown from './ActivityDrilldown';
 import BarList from './charts/BarList';
@@ -97,13 +99,15 @@ function useActivity(
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
 
+  const project = useProjectScope();
+
   React.useEffect(() => {
     let active = true;
     setLoading(true);
     setError(false);
     Promise.all([
-      getOrganizationActivity({ organization, ...request }),
-      getOrganizationQueue(organization),
+      getOrganizationActivity({ organization, ...request, ...scopeParam(project) }),
+      getOrganizationQueue(organization, project),
     ]).then(
       ([activityResult, queueResult]) => {
         if (active) {
@@ -122,7 +126,7 @@ function useActivity(
     return () => {
       active = false;
     };
-  }, [organization, request, attempt]);
+  }, [organization, request, project, attempt]);
 
   return { activity, error, loading, queue };
 }
@@ -135,7 +139,11 @@ export default function ActivityDashboard({ organization, period }: Readonly<Pro
   const isReport = useIsReport();
   const [drilldown, setDrilldown] = React.useState<Drilldown>();
   const [attempt, retry] = useRetry();
-  const request = React.useMemo(() => getActivityRequest(period, new Date()), [period]);
+  const end = usePeriodEnd();
+  const request = React.useMemo(
+    () => getActivityRequest(period, periodEndDate(end)),
+    [period, end],
+  );
   const { activity, error, loading, queue } = useActivity(organization, request, attempt);
 
   const toggleDrilldown = (value: Drilldown) =>
@@ -175,7 +183,8 @@ export default function ActivityDashboard({ organization, period }: Readonly<Pro
             />
           )}
           <ActivityCharts activity={activity} />
-          <PullRequestsPanel days={period} organization={organization} />
+          {/* CodeScan counts pull requests over the last days up to now only: a picked range has none to show */}
+          {end === undefined && <PullRequestsPanel days={period} organization={organization} />}
         </div>
       )}
     </>

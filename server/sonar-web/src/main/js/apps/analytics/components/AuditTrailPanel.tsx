@@ -42,6 +42,8 @@ import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { getComponentIssuesUrl } from '../../../helpers/urls';
 import { exportFileName, fetchAllPages } from '../csv';
 import { auditTable, auditUsersTable, userLabel } from '../governance';
+import { usePeriodEnd } from '../period';
+import { scopeParam, useProjectScope } from '../projectScope';
 import { useIsReport } from '../report';
 import { periodRequest, useLoaded } from '../useLoaded';
 import ChartCard from './charts/ChartCard';
@@ -79,16 +81,20 @@ export default function AuditTrailPanel({
   const [paging, setPaging] = React.useState<{ page: number; request?: AuditRequest }>({ page: 1 });
   const [pageSize, setPageSize] = React.useState<number>(PAGE_SIZES[0]);
 
+  const project = useProjectScope();
+  const end = usePeriodEnd();
   const request = React.useMemo<AuditRequest>(() => {
-    const { from, timeZone } = periodRequest(period);
+    const { from, timeZone, to } = periodRequest(period, end);
     return {
       organization,
       from,
+      to,
       timeZone,
       categories: category ?? ALL_CATEGORIES,
       user: user ?? undefined,
+      ...scopeParam(project),
     };
-  }, [organization, period, category, user]);
+  }, [organization, period, end, category, user, project]);
 
   const page = paging.request === request ? paging.page : 1;
 
@@ -230,7 +236,8 @@ function sameScope(a: AuditRequest, b: AuditRequest) {
     a.organization === b.organization &&
     a.from === b.from &&
     a.timeZone === b.timeZone &&
-    a.categories === b.categories
+    a.categories === b.categories &&
+    a.project === b.project
   );
 }
 
@@ -245,7 +252,10 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
   const widths = ['22%', '10%', ...SUMMARY_COLUMNS.map(() => `${68 / SUMMARY_COLUMNS.length}%`)];
   return (
     <>
+      {/* fixed layout, as the changes table: a long user name is cut short (whole on hover) rather than widening its
+          column at the expense of the counts */}
       <Table
+        className="sw-table-fixed"
         columnCount={widths.length}
         columnWidths={widths}
         header={
@@ -264,7 +274,12 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
           <TableRow key={user.login ?? ''}>
             <ContentCell>
               {user.login ? (
-                userLabel({ login: user.login, name: user.name })
+                <span
+                  className="sw-block sw-min-w-0 sw-truncate"
+                  title={userLabel({ login: user.login, name: user.name })}
+                >
+                  {userLabel({ login: user.login, name: user.name })}
+                </span>
               ) : (
                 <Text isSubdued>{translate(AUDIT_ANALYSIS)}</Text>
               )}
@@ -309,7 +324,10 @@ function actionDetail(change: AuditChange) {
 
 function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
   return (
+    // fixed layout: the columns keep their widths, so a long file path is cut short (whole on hover) rather than
+    // widening the issue column at the expense of the rule column
     <Table
+      className="sw-table-fixed"
       columnCount={CHANGE_COLUMNS.length}
       columnWidths={CHANGE_COLUMNS}
       header={
@@ -357,13 +375,15 @@ function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
                   {change.projectName ?? change.projectKey}
                 </LinkStandalone>
                 {change.filePath && (
-                  <span className="sw-truncate" title={change.filePath}>
+                  <span className="sw-block sw-truncate" title={change.filePath}>
                     <Text isSubdued>{change.filePath}</Text>
                   </span>
                 )}
               </span>
             </ContentCell>
-            <ContentCell>{change.ruleName ?? change.rule}</ContentCell>
+            <ContentCell>
+              <span className="sw-min-w-0 sw-break-words">{change.ruleName ?? change.rule}</span>
+            </ContentCell>
           </TableRow>
         );
       })}

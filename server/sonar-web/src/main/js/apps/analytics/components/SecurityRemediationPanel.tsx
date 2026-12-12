@@ -27,17 +27,17 @@ import {
   Text,
 } from '@sonarsource/echoes-react';
 import { format } from 'date-fns';
-import { ContentCell, NumericalCell, Table, TableRow } from '~design-system';
+import { ContentCell, Table, TableRow } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import { SecurityRemediation } from '../../../api/analytics';
 import DateFormatter from '../../../components/intl/DateFormatter';
 import { parseDate } from '../../../helpers/dates';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
-import { getOrgIssuesUrl } from '../../../helpers/urls';
 import { formatChange, getChange } from '../activity';
 import { formatDays } from '../brief';
 import { share } from '../health';
+import { useScopedIssuesUrl } from '../projectScope';
 import ChartCard from './charts/ChartCard';
 import { STATUS_COLORS, tint } from './charts/colors';
 import { toDelta } from './charts/Delta';
@@ -197,25 +197,39 @@ export default function SecurityRemediationPanel({ data, organization, weekly }:
         </StatTile>
       </div>
 
-      <div className="sw-grid sw-grid-cols-12 sw-gap-6">
+      <div className="sw-flex sw-flex-col sw-gap-6">
         <ChartCard
-          className="sw-col-span-7"
           description={translate('analytics.security.by_severity.description')}
           title={translate('analytics.security.by_severity')}
         >
           <Table
+            className="sw-table-fixed"
             columnCount={COLUMNS.length}
             columnWidths={COLUMNS}
             header={
               <TableRow>
                 <ContentCell>{translate('analytics.quality.severity')}</ContentCell>
-                <NumericalCell>{translate('analytics.security.sla')}</NumericalCell>
-                <NumericalCell>{translate('analytics.security.fixed_short')}</NumericalCell>
-                <NumericalCell>{translate('analytics.security.median')}</NumericalCell>
-                <NumericalCell>{translate('analytics.security.within_sla')}</NumericalCell>
-                <NumericalCell>{translate('analytics.security.open')}</NumericalCell>
-                <NumericalCell>{translate('analytics.security.past_sla')}</NumericalCell>
-                <NumericalCell>{translate('analytics.security.oldest')}</NumericalCell>
+                <ContentCell className="sw-justify-center sw-text-center">
+                  {translate('analytics.security.sla')}
+                </ContentCell>
+                <ContentCell className="sw-justify-center sw-text-center">
+                  {translate('analytics.security.fixed_short')}
+                </ContentCell>
+                <ContentCell className="sw-justify-center sw-text-center">
+                  {translate('analytics.security.median')}
+                </ContentCell>
+                <ContentCell className="sw-justify-center sw-text-center">
+                  {translate('analytics.security.within_sla')}
+                </ContentCell>
+                <ContentCell className="sw-justify-center sw-text-center">
+                  {translate('analytics.security.open')}
+                </ContentCell>
+                <ContentCell className="sw-justify-center sw-text-center">
+                  {translate('analytics.security.past_sla')}
+                </ContentCell>
+                <ContentCell className="sw-justify-center sw-text-center">
+                  {translate('analytics.security.oldest')}
+                </ContentCell>
               </TableRow>
             }
           >
@@ -230,7 +244,6 @@ export default function SecurityRemediationPanel({ data, organization, weekly }:
         </ChartCard>
 
         <ChartCard
-          className="sw-col-span-5"
           description={translate('analytics.security.trend.description')}
           title={translate('analytics.security.trend')}
         >
@@ -290,18 +303,27 @@ function SeverityRow({
   organization,
   severity,
 }: Readonly<{ organization: string; severity: SecurityRemediation['severities'][number] }>) {
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
   return (
     <TableRow>
       <ContentCell>{translate('severity_impact', severity.severity)}</ContentCell>
-      <NumericalCell>{translateWithParameters(DAYS_KEY, severity.slaDays)}</NumericalCell>
-      <NumericalCell>{integer(severity.fixed)}</NumericalCell>
-      <NumericalCell>{daysOrDash(severity.medianTimeToFixMs)}</NumericalCell>
-      <NumericalCell>{percentOrDash(share(severity.fixedWithinSla, severity.fixed))}</NumericalCell>
-      <NumericalCell>
+      <ContentCell className="sw-justify-center sw-text-center">
+        {translateWithParameters(DAYS_KEY, severity.slaDays)}
+      </ContentCell>
+      <ContentCell className="sw-justify-center sw-text-center">
+        {integer(severity.fixed)}
+      </ContentCell>
+      <ContentCell className="sw-justify-center sw-text-center">
+        {daysOrDash(severity.medianTimeToFixMs)}
+      </ContentCell>
+      <ContentCell className="sw-justify-center sw-text-center">
+        {percentOrDash(share(severity.fixedWithinSla, severity.fixed))}
+      </ContentCell>
+      <ContentCell className="sw-justify-center sw-text-center">
         {severity.open > 0 ? (
           <LinkStandalone
-            to={getOrgIssuesUrl(
+            to={scopedIssuesUrl(
               {
                 issueStatuses: 'OPEN,CONFIRMED',
                 impactSoftwareQualities: 'SECURITY',
@@ -315,15 +337,18 @@ function SeverityRow({
         ) : (
           '0'
         )}
-      </NumericalCell>
-      <NumericalCell
+      </ContentCell>
+      <ContentCell
+        className="sw-justify-center sw-text-center"
         style={
           severity.openPastSla > 0 ? { backgroundColor: tint(STATUS_COLORS.danger, 12) } : undefined
         }
       >
         {integer(severity.openPastSla)}
-      </NumericalCell>
-      <NumericalCell>{daysOrDash(severity.oldestOpenAgeMs)}</NumericalCell>
+      </ContentCell>
+      <ContentCell className="sw-justify-center sw-text-center">
+        {daysOrDash(severity.oldestOpenAgeMs)}
+      </ContentCell>
     </TableRow>
   );
 }

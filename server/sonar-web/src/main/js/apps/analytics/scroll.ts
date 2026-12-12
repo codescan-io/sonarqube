@@ -21,7 +21,10 @@
 import * as React from 'react';
 
 /** Space left between the sticky header and the top of a section scrolled to. */
-const SECTION_GAP_PX = 16;
+export const SECTION_GAP_PX = 16;
+
+/** Id of the period bar, which sticks below the header on tabs that have one. */
+export const PERIOD_BAR_ID = 'analytics-period-bar';
 
 /**
  * Height of the application's sticky header: the global navigation, the organization navigation portaled into it, and
@@ -36,9 +39,15 @@ function stickyHeaderHeight() {
   return header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
 }
 
-/** Where the top of a section scrolled to should be, in the window: just below the sticky header. */
-export function sectionScrollOffset() {
+/** Where an element kept in view should stick, in the window: just below the sticky header. */
+function stickyOffset() {
   return stickyHeaderHeight() + SECTION_GAP_PX;
+}
+
+/** Where the top of a section scrolled to should be, in the window: below the sticky header and period bar. */
+export function sectionScrollOffset() {
+  const bar = document.getElementById(PERIOD_BAR_ID);
+  return stickyOffset() + (bar ? bar.getBoundingClientRect().height : 0);
 }
 
 /** Scrolls an element to just below the sticky header, rather than to the top of the window behind it. */
@@ -49,20 +58,42 @@ export function scrollBelowHeader(element: HTMLElement) {
 
 /**
  * Where an element kept in view while the page scrolls, such as the side panel, should stick: just below the sticky
- * header. Follows the header as it grows or shrinks.
+ * header. Follows the header as it grows or shrinks, and as it moves while the page scrolls: part of it, such as the
+ * organization's row, scrolls away before the rest sticks.
  */
 export function useStickyTop() {
-  const [top, setTop] = React.useState(sectionScrollOffset);
+  const [top, setTop] = React.useState(stickyOffset);
   React.useEffect(() => {
     const header = stickyHeader();
-    const update = () => setTop(sectionScrollOffset());
+    let frame: number | undefined;
+    const update = () => {
+      frame = undefined;
+      setTop(stickyOffset());
+    };
+    // measured at most once a frame, however many scroll events arrive in it
+    const schedule = () => {
+      if (frame === undefined) {
+        frame = requestAnimationFrame(update);
+      }
+    };
     update();
-    if (header === undefined || typeof ResizeObserver === 'undefined') {
-      return undefined;
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    const observer =
+      header !== undefined && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(schedule)
+        : undefined;
+    if (header !== undefined) {
+      observer?.observe(header);
     }
-    const observer = new ResizeObserver(update);
-    observer.observe(header);
-    return () => observer.disconnect();
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      observer?.disconnect();
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
+    };
   }, []);
   return top;
 }

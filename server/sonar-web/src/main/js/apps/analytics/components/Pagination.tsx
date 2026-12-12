@@ -29,8 +29,9 @@ import {
 import { ToggleButton } from '~design-system';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { useIsReport } from '../report';
+import CompactToggle from './CompactToggle';
 
-export const PAGE_SIZES = [10, 25, 50] as const;
+export const PAGE_SIZES = [5, 10, 25, 50] as const;
 
 /** Deepest row the server returns for a paged analytics list (AnalyticsJson.MAX_RESULTS). */
 export const MAX_SERVER_RESULTS = 10_000;
@@ -124,12 +125,14 @@ export default function Pagination({
           />
         </li>
       </ul>
-      <ToggleButton
-        label={translate('analytics.pagination.page_size')}
-        onChange={(size) => onChange(1, size as number)}
-        options={PAGE_SIZES.map((size) => ({ label: String(size), value: size }))}
-        value={pageSize}
-      />
+      <CompactToggle>
+        <ToggleButton
+          label={translate('analytics.pagination.page_size')}
+          onChange={(size) => onChange(1, size as number)}
+          options={PAGE_SIZES.map((size) => ({ label: String(size), value: size }))}
+          value={pageSize}
+        />
+      </CompactToggle>
     </nav>
   );
 }

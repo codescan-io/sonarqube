@@ -41,6 +41,7 @@ import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.rule.RuleDto;
 import org.sonar.server.exceptions.BadRequestException;
 import org.sonar.server.exceptions.ForbiddenException;
+import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
 import org.sonar.server.ws.TestRequest;
 import org.sonar.server.ws.WsActionTester;
@@ -91,7 +92,7 @@ class SecurityRemediationActionIT {
     assertThat(def.isInternal()).isTrue();
     assertThat(def.responseExampleAsString()).isNotEmpty();
     assertThat(def.params()).extracting(WebService.Param::key)
-      .containsOnly("organization", "from", "to", "timeZone", "interval", "slaDays");
+      .containsOnly("organization", "project", "from", "to", "timeZone", "interval", "slaDays");
   }
 
   @Test
@@ -154,6 +155,32 @@ class SecurityRemediationActionIT {
     TestRequest request = call().setParam("slaDays", "HIGH:0");
 
     assertThatThrownBy(request::execute).isInstanceOf(BadRequestException.class);
+  }
+
+  @Test
+  void filter_by_project() {
+    ProjectData sibling = testing.insertProject(organization);
+    fixed(project.getMainBranchDto(), Severity.HIGH, "2026-10-01", "2026-10-06");
+    open(project.getMainBranchDto(), Severity.LOW, "2026-10-10");
+    fixed(sibling.getMainBranchDto(), Severity.HIGH, "2026-10-01", "2026-10-02");
+    open(sibling.getMainBranchDto(), Severity.HIGH, "2026-01-01");
+
+    assertJson(call().execute().getInput()).isSimilarTo("""
+      {"totals": {"fixed": 2, "open": 2, "openPastSla": 1}}
+      """);
+    assertJson(call().setParam("project", project.projectKey()).execute().getInput()).isSimilarTo("""
+      {"totals": {"fixed": 1, "fixedWithinSla": 1, "medianTimeToFixMs": 432000000, "open": 1, "openPastSla": 0}}
+      """);
+  }
+
+  @Test
+  void fail_when_project_is_of_another_organization() {
+    ProjectData other = testing.insertProject(testing.insertOrganization("analytics-other-org"));
+    TestRequest request = call().setParam("project", other.projectKey());
+
+    assertThatThrownBy(request::execute)
+      .isInstanceOf(NotFoundException.class)
+      .hasMessage("Project '" + other.projectKey() + "' not found");
   }
 
   @Test

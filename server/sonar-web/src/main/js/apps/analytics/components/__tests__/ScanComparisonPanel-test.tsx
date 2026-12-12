@@ -120,7 +120,7 @@ it('pages through thousands of new findings on the server', async () => {
     await screen.findByText('force-app/main/default/classes/very/long/path/to/Class1.cls:1'),
   ).toBeInTheDocument();
   expect(getScanComparisonIssues).toHaveBeenLastCalledWith(
-    expect.objectContaining({ list: ScanList.New, p: 1, ps: 10, baseAnalysis: 'A1' }),
+    expect.objectContaining({ list: ScanList.New, p: 1, ps: 5, baseAnalysis: 'A1' }),
   );
   // the summary itself lists nothing
   expect(getScanComparison).toHaveBeenCalledWith(
@@ -129,9 +129,9 @@ it('pages through thousands of new findings on the server', async () => {
 
   await user.click(screen.getByRole('button', { name: 'analytics.pagination.page.2' }));
 
-  expect(await screen.findByText(/Class11\.cls:11$/)).toBeInTheDocument();
+  expect(await screen.findByText(/Class6\.cls:6$/)).toBeInTheDocument();
   expect(getScanComparisonIssues).toHaveBeenLastCalledWith(
-    expect.objectContaining({ list: ScanList.New, p: 2, ps: 10 }),
+    expect.objectContaining({ list: ScanList.New, p: 2, ps: 5 }),
   );
 });
 
