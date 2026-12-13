@@ -164,6 +164,22 @@
     and is_main = ${_true}
   </select>
 
+  <select id="selectMainBranchUuidsByOrganization" parameterType="map" resultType="string">
+    select pb.uuid
+    from project_branches pb
+    inner join projects p on p.uuid = pb.project_uuid
+    where
+      pb.is_main = ${_true}
+      and p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
+      <if test="qualifier != null">
+        and p.qualifier = #{qualifier,jdbcType=VARCHAR}
+      </if>
+    order by pb.uuid
+  </select>
+
   <select id="countPrBranchAnalyzedLanguageByProjectUuid" resultType="org.sonar.db.component.PrBranchAnalyzedLanguageCountByProjectDto">
     select pb.project_uuid as projectUuid,
       sum(case when pb.branch_type = 'PULL_REQUEST' then 1 else 0 end) as pullRequest,

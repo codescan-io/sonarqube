@@ -158,6 +158,17 @@ class IssueAuditActionIT {
   }
 
   @Test
+  void list_the_changes_of_an_issue_whose_rule_no_longer_exists_on_the_page_as_in_the_total() {
+    diff(issue(project.getMainBranchDto()), "2026-10-13", "resolution", "", "WONTFIX", alice);
+    db.executeUpdateSql("delete from rules where uuid = ?", rule.getUuid());
+
+    String json = call().execute().getInput();
+
+    assertJson(json).isSimilarTo("{\"paging\": {\"total\": 1}, \"changes\": [{\"action\": \"ACCEPTED\"}]}");
+    assertThat(json).doesNotContain("\"rule\":").doesNotContain("null:null");
+  }
+
+  @Test
   void unknown_user_lists_no_change_rather_than_telling_the_login_does_not_exist() {
     String json = call().setParam("user", "nobody").execute().getInput();
 

@@ -92,7 +92,9 @@ class SecurityRemediationActionIT {
     assertThat(def.isInternal()).isTrue();
     assertThat(def.responseExampleAsString()).isNotEmpty();
     assertThat(def.params()).extracting(WebService.Param::key)
-      .containsOnly("organization", "project", "from", "to", "timeZone", "interval", "slaDays");
+      .containsOnly("organization", "project", "from", "to", "timeZone", "interval", "slaDays", "include");
+    assertThat(def.param("from").isRequired()).isFalse();
+    assertThat(def.param("include").defaultValue()).isEqualTo("fixes,open");
   }
 
   @Test
@@ -136,6 +138,85 @@ class SecurityRemediationActionIT {
         ]
       }
       """);
+  }
+
+  @Test
+  void open_issues_alone_need_no_period() {
+    BranchDto main = project.getMainBranchDto();
+    fixed(main, Severity.HIGH, "2026-09-21", "2026-10-06");
+    open(main, Severity.HIGH, "2026-08-01");
+    open(main, Severity.LOW, "2026-10-10");
+
+    String json = ws.newRequest()
+      .setParam("organization", organization.getKey())
+      .setParam("include", "open")
+      .execute().getInput();
+
+    assertJson(json).isSimilarTo("""
+      {
+        "totals": {"open": 2, "openPastSla": 1},
+        "severities": [
+          {"severity": "BLOCKER", "slaDays": 30, "open": 0},
+          {"severity": "HIGH", "slaDays": 30, "open": 1, "openPastSla": 1, "oldestOpenAgeMs": 6436800000},
+          {"severity": "MEDIUM", "open": 0},
+          {"severity": "LOW", "open": 1, "openPastSla": 0},
+          {"severity": "INFO", "open": 0}
+        ]
+      }
+      """);
+    assertThat(json).doesNotContain("\"fixed\"", "period", "timeline", "previous", "completeFrom");
+  }
+
+  @Test
+  void fixes_alone_do_not_count_open_issues() {
+    BranchDto main = project.getMainBranchDto();
+    fixed(main, Severity.HIGH, "2026-09-21", "2026-10-06");
+    open(main, Severity.HIGH, "2026-08-01");
+
+    String json = call().setParam("include", "fixes").execute().getInput();
+
+    assertJson(json).isSimilarTo("""
+      {"period": {"from": "2026-10-01"}, "totals": {"fixed": 1}, "timeline": [{}, {}, {}]}
+      """);
+    assertThat(json).doesNotContain("\"open\"", "openPastSla", "oldestOpenAgeMs");
+  }
+
+  @Test
+  void fail_when_nothing_is_asked_for() {
+    TestRequest request = ws.newRequest()
+      .setParam("organization", organization.getKey())
+      .setParam("include", "");
+
+    assertThatThrownBy(request::execute).isInstanceOf(BadRequestException.class).hasMessageContaining("include");
+  }
+
+  @Test
+  void fail_when_fixes_are_asked_without_a_period() {
+    TestRequest request = ws.newRequest()
+      .setParam("organization", organization.getKey())
+      .setParam("include", "fixes");
+
+    assertThatThrownBy(request::execute).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("from");
+  }
+
+  @Test
+  void add_up_the_branches_read_a_few_at_a_time() {
+    // more main branches than one query reads: the counts of every group of branches add up
+    open(project.getMainBranchDto(), Severity.HIGH, "2026-10-10");
+    fixed(project.getMainBranchDto(), Severity.HIGH, "2026-10-01", "2026-10-06");
+    for (int i = 0; i < 55; i++) {
+      BranchDto main = testing.insertProject(organization).getMainBranchDto();
+      open(main, Severity.HIGH, i == 54 ? "2026-01-01" : "2026-10-10");
+      fixed(main, Severity.HIGH, "2026-10-01", "2026-10-06");
+    }
+
+    String json = call().execute().getInput();
+
+    assertJson(json).isSimilarTo("""
+      {"totals": {"fixed": 56, "open": 56, "openPastSla": 1}}
+      """);
+    assertThat(json).contains("\"severity\":\"HIGH\",\"slaDays\":30,\"fixed\":56,",
+      "\"open\":56,\"openPastSla\":1,\"oldestOpenAgeMs\":24753600000");
   }
 
   @Test

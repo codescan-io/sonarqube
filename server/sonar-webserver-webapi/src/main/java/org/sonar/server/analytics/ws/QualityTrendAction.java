@@ -29,6 +29,7 @@ import org.sonar.api.utils.System2;
 import org.sonar.api.utils.text.JsonWriter;
 import org.sonar.db.DbClient;
 import org.sonar.db.DbSession;
+import org.sonar.db.component.ComponentQualifiers;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.server.analytics.ws.AnalyticsPeriod.Interval;
 import org.sonar.server.analytics.ws.QualityTrendAggregator.Point;
@@ -82,7 +83,9 @@ public class QualityTrendAction implements AnalyticsWsAction {
       AnalyticsPeriod period = AnalyticsPeriodParams.parse(request, interval, system2.now());
 
       QualityTrendAggregator aggregator = new QualityTrendAggregator(period);
-      dbClient.projectMeasureDao().scrollMainBranchHistoryForOrganization(dbSession, organization.getUuid(), projectUuid,
+      List<String> branchUuids = dbClient.branchDao().selectMainBranchUuidsByOrganization(dbSession, organization.getUuid(), projectUuid,
+        ComponentQualifiers.PROJECT);
+      dbClient.projectMeasureDao().scrollMainBranchHistoryForOrganization(dbSession, organization.getUuid(), projectUuid, branchUuids,
         period.startMs(), period.endMs(), QualityTrendAggregator.METRIC_KEYS, aggregator);
 
       List<LocalDate> starts = period.bucketStarts();

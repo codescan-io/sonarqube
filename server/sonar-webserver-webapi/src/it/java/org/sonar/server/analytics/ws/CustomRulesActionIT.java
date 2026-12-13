@@ -31,6 +31,7 @@ import org.sonar.db.component.ComponentDto;
 import org.sonar.db.component.ProjectData;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.rule.RuleDto;
+import org.sonar.server.exceptions.BadRequestException;
 import org.sonar.server.exceptions.ForbiddenException;
 import org.sonar.server.exceptions.NotFoundException;
 import org.sonar.server.user.UserSession;
@@ -161,6 +162,15 @@ class CustomRulesActionIT {
       }
       """);
     assertThat(json).doesNotContain("\"issues\"", "Old");
+  }
+
+  @Test
+  void fail_when_nothing_is_asked_for() {
+    TestRequest request = ws.newRequest()
+      .setParam("organization", organization.getKey())
+      .setParam("include", "");
+
+    assertThatThrownBy(request::execute).isInstanceOf(BadRequestException.class).hasMessageContaining("include");
   }
 
   @Test

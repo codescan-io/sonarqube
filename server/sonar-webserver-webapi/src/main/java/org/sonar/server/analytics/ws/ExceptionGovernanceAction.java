@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import javax.annotation.CheckForNull;
+import javax.annotation.Nullable;
 import org.sonar.api.server.ws.Request;
 import org.sonar.api.server.ws.Response;
 import org.sonar.api.server.ws.WebService;
@@ -100,7 +101,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
       .setPossibleValues(ACCEPTED, FALSE_POSITIVE)
       .setDefaultValue(ACCEPTED + "," + FALSE_POSITIVE);
     action.createParam(PARAM_PROJECT)
-      .setDescription("Key of a project, to list only its issues. The summary always covers the organization.")
+      .setDescription("Key of a project, to list only its issues; the summary then covers only that project too.")
       .setExampleValue("my-project");
     action.createParam(PARAM_SOON_DAYS)
       .setDescription("Exceptions that expire within this number of days count as expiring soon")
@@ -145,8 +146,8 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
 
       try (JsonWriter json = response.newJsonWriter()) {
         json.beginObject();
-        List<Object> summaryKey = List.of(organization.getUuid(), soonDays);
-        Supplier<Summary> computeSummary = () -> summary(dbSession, organization, now, soonDays);
+        List<Object> summaryKey = List.of(organization.getUuid(), soonDays, projectUuid == null ? "" : projectUuid);
+        Supplier<Summary> computeSummary = () -> summary(dbSession, organization, projectUuid, now, soonDays);
         (firstPage ? summaries.refresh(summaryKey, computeSummary) : summaries.get(summaryKey, computeSummary)).write(json);
         AnalyticsJson.writePaging(json, pagination, total);
         json.name("exceptions").beginArray();
@@ -165,12 +166,12 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
     }
   }
 
-  private Summary summary(DbSession dbSession, OrganizationDto organization, long now, int soonDays) {
+  private Summary summary(DbSession dbSession, OrganizationDto organization, @Nullable String projectUuid, long now, int soonDays) {
     long accepted = 0;
     long falsePositive = 0;
     Map<String, Long> byExpiry = new HashMap<>();
     for (IssueGroupCountDto count : dbClient.issueDao()
-      .countExceptionsByExpiryForOrganization(dbSession, organization.getUuid(), now, now + soonDays * DAY_MS)) {
+      .countExceptionsByExpiryForOrganization(dbSession, organization.getUuid(), projectUuid, now, now + soonDays * DAY_MS)) {
       if (RESOLUTION_WONT_FIX.equals(count.getResolution())) {
         accepted += count.getCount();
       } else {
@@ -179,7 +180,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
       byExpiry.merge(count.getGroupKey(), count.getCount(), Long::sum);
     }
     return new Summary(accepted, falsePositive, byExpiry.getOrDefault("NONE", 0L), byExpiry.getOrDefault("EXPIRED", 0L),
-      byExpiry.getOrDefault("SOON", 0L), soonDays, dbClient.issueDao().countHotspotsToReviewForOrganization(dbSession, organization.getUuid()));
+      byExpiry.getOrDefault("SOON", 0L), soonDays, dbClient.issueDao().countHotspotsToReviewForOrganization(dbSession, organization.getUuid(), projectUuid));
   }
 
   private record Summary(long accepted, long falsePositive, long withoutExpiry, long expired, long expiringSoon, int soonDays,

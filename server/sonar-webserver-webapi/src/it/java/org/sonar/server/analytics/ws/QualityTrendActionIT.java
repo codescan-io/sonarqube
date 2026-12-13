@@ -136,6 +136,24 @@ class QualityTrendActionIT {
   }
 
   @Test
+  void a_metric_missing_from_the_latest_analysis_is_found_even_when_another_branch_repeats_rows() {
+    // two analyses at the same time: their rows repeat, and must not hide the metric another branch misses
+    ProjectData twice = testing.insertProject(organization);
+    analysis(twice.getMainBranchDto(), "2026-10-03", "OK", 5);
+    analysis(twice.getMainBranchDto(), "2026-10-03", "OK", 5);
+    ProjectData missing = testing.insertProject(organization);
+    analysis(missing.getMainBranchDto(), "2026-10-01", "ERROR", 30);
+    long date = day("2026-10-05") + 3_600_000L;
+    SnapshotDto withoutGate = db.components().insertSnapshot(missing.getMainBranchDto(),
+      s -> s.setCreatedAt(date).setAnalysisDate(date).setStatus("P"));
+    db.measures().insertProjectMeasure(missing.getMainBranchDto(), withoutGate, violations, m -> m.setValue(20d));
+
+    assertJson(call().execute().getInput()).isSimilarTo("""
+      {"timeline": [{"date": "2026-10-12", "projects": 2, "passed": 1, "failed": 1, "openIssues": 25}, {}, {}]}
+      """);
+  }
+
+  @Test
   void a_project_not_analyzed_for_years_still_counts() {
     ProjectData stale = testing.insertProject(organization);
     analysis(stale.getMainBranchDto(), "2024-03-01", "ERROR", 40);
@@ -148,6 +166,28 @@ class QualityTrendActionIT {
           {"date": "2026-10-12", "projects": 1, "passed": 0, "failed": 1, "openIssues": 40},
           {"date": "2026-10-13", "projects": 1, "passed": 0, "failed": 1, "openIssues": 40},
           {"date": "2026-10-14", "projects": 1, "passed": 0, "failed": 1, "openIssues": 40}
+        ]
+      }
+      """);
+  }
+
+  @Test
+  void add_up_the_state_of_main_branches_read_a_few_at_a_time() {
+    // more main branches than one query reads before the period: every one of them starts it
+    for (int i = 0; i < 55; i++) {
+      ProjectData project = testing.insertProject(organization);
+      analysis(project.getMainBranchDto(), "2026-09-0" + (1 + i % 9), i < 5 ? "ERROR" : "OK", 2);
+      if (i == 0) {
+        analysis(project.getMainBranchDto(), "2026-10-13", "OK", 1);
+      }
+    }
+
+    assertJson(call().execute().getInput()).withStrictArrayOrder().isSimilarTo("""
+      {
+        "timeline": [
+          {"date": "2026-10-12", "projects": 55, "passed": 50, "failed": 5, "openIssues": 110},
+          {"date": "2026-10-13", "projects": 55, "passed": 51, "failed": 4, "openIssues": 109},
+          {"date": "2026-10-14", "projects": 55, "passed": 51, "failed": 4, "openIssues": 109}
         ]
       }
       """);

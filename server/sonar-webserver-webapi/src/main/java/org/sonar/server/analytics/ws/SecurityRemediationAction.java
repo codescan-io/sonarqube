@@ -21,10 +21,12 @@ package org.sonar.server.analytics.ws;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import javax.annotation.Nullable;
 import org.sonar.api.config.Configuration;
 import org.sonar.api.server.ws.Request;
@@ -42,6 +44,7 @@ import org.sonar.server.exceptions.BadRequestException;
 
 import static org.sonar.core.config.PurgeConstants.DAYS_BEFORE_DELETING_CLOSED_ISSUES;
 import static org.sonar.server.analytics.ws.AnalyticsWsSupport.PARAM_ORGANIZATION;
+import static org.sonar.server.exceptions.BadRequestException.checkRequest;
 import static org.sonar.server.analytics.ws.IssueResolutionsAction.DEFAULT_RETENTION_DAYS;
 
 /** How fast the organization fixes security issues on its main branches, against a remediation SLA per severity. */
@@ -49,6 +52,9 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
 
   static final String PARAM_INTERVAL = "interval";
   static final String PARAM_SLA_DAYS = "slaDays";
+  static final String PARAM_INCLUDE = "include";
+  static final String FIXES = "fixes";
+  static final String OPEN = "open";
 
   private final DbClient dbClient;
   private final AnalyticsWsSupport support;
@@ -77,7 +83,14 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
       .setHandler(this);
     AnalyticsWsSupport.defineOrganizationParam(action);
     AnalyticsWsSupport.defineProjectParam(action, "Key of a project, to cover only the issues of its main branch");
-    AnalyticsPeriodParams.define(action);
+    AnalyticsPeriodParams.define(action, false);
+    action.createParam(PARAM_INCLUDE)
+      .setDescription("What to return: '" + FIXES + "', the fixes of the period and of the one before it, which needs 'from', and '" +
+        OPEN + "', the issues still open, whatever the period. Asked apart, they can be read in parallel, and a change of period " +
+        "need not count the open issues again.")
+      .setPossibleValues(FIXES, OPEN)
+      .setDefaultValue(FIXES + "," + OPEN)
+      .setSince("10.8");
     action.createParam(PARAM_INTERVAL)
       .setDescription("Size of the buckets")
       .setPossibleValues("day", "week")
@@ -93,21 +106,35 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
     try (DbSession dbSession = dbClient.openSession(false)) {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
       String projectUuid = support.checkProjectUuid(dbSession, organization, request);
+      Set<String> include = new HashSet<>(request.mandatoryParamAsStrings(PARAM_INCLUDE));
+      checkRequest(!include.isEmpty(), "At least one value is required for '%s'", PARAM_INCLUDE);
+      boolean withOpen = include.contains(OPEN);
       long now = system2.now();
-      Interval interval = Interval.valueOf(request.mandatoryParam(PARAM_INTERVAL).toUpperCase(Locale.ENGLISH));
-      AnalyticsPeriod period = AnalyticsPeriodParams.parse(request, interval, now);
+      AnalyticsPeriod period = null;
+      if (include.contains(FIXES)) {
+        Interval interval = Interval.valueOf(request.mandatoryParam(PARAM_INTERVAL).toUpperCase(Locale.ENGLISH));
+        period = AnalyticsPeriodParams.parse(request, interval, now);
+      }
 
       SecurityRemediationAggregator aggregator = new SecurityRemediationAggregator(period, parseSlaDays(request.param(PARAM_SLA_DAYS)), now);
-      dbClient.issueDao().scrollFixedSecurityIssuesForOrganization(dbSession, organization.getUuid(), projectUuid, aggregator.scrollFromMs(),
-        aggregator.scrollToMs(), context -> aggregator.addFixed(context.getResultObject()));
-      dbClient.issueDao().countOpenSecurityIssuesForOrganization(dbSession, organization.getUuid(), projectUuid, aggregator.openSlaCutoffs(),
-        aggregator.defaultOpenSlaCutoff()).forEach(aggregator::addOpen);
+      // the main branches first, then their issues a few branches at a time: no query covers the whole organization at once
+      List<String> branchUuids = dbClient.branchDao().selectMainBranchUuidsByOrganization(dbSession, organization.getUuid(), projectUuid);
+      if (period != null) {
+        dbClient.issueDao().scrollFixedSecurityIssuesOfBranches(dbSession, branchUuids, aggregator.scrollFromMs(), aggregator.scrollToMs(),
+          context -> aggregator.addFixed(context.getResultObject()));
+      }
+      if (withOpen) {
+        dbClient.issueDao().countOpenSecurityIssuesOfBranches(dbSession, branchUuids, aggregator.openSlaCutoffs(),
+          aggregator.defaultOpenSlaCutoff()).forEach(aggregator::addOpen);
+      }
 
       int retentionDays = configuration.getInt(DAYS_BEFORE_DELETING_CLOSED_ISSUES).orElse(DEFAULT_RETENTION_DAYS);
-      LocalDate completeFrom = Instant.ofEpochMilli(now).atZone(period.zone()).toLocalDate().minusDays(retentionDays);
+      // only the fixes have a period, whose zone tells today from yesterday
+      LocalDate completeFrom = period == null ? null
+        : Instant.ofEpochMilli(now).atZone(period.zone()).toLocalDate().minusDays(retentionDays);
 
       try (JsonWriter json = response.newJsonWriter()) {
-        write(json, aggregator, retentionDays, completeFrom);
+        write(json, aggregator, withOpen, retentionDays, completeFrom);
       }
     }
   }
@@ -138,33 +165,44 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
     }
   }
 
-  private static void write(JsonWriter json, SecurityRemediationAggregator aggregator, int retentionDays, LocalDate completeFrom) {
+  /** The fixes when a period was read, the open issues when they were asked for, or both, in one shape. */
+  private static void write(JsonWriter json, SecurityRemediationAggregator aggregator, boolean withOpen, int retentionDays,
+    @Nullable LocalDate completeFrom) {
     AnalyticsPeriod period = aggregator.current();
     AnalyticsPeriod previous = aggregator.previous();
+    boolean withFixes = period != null && previous != null && completeFrom != null;
     json.beginObject();
-    json.name("period").beginObject()
-      .prop("from", period.from().toString())
-      .prop("to", period.to().toString())
-      .prop("timeZone", period.zone().getId())
-      .prop("interval", period.interval().name().toLowerCase(Locale.ENGLISH))
-      .endObject();
-    json.prop("retentionDays", retentionDays)
-      .prop("completeFrom", completeFrom.toString());
+    if (withFixes) {
+      json.name("period").beginObject()
+        .prop("from", period.from().toString())
+        .prop("to", period.to().toString())
+        .prop("timeZone", period.zone().getId())
+        .prop("interval", period.interval().name().toLowerCase(Locale.ENGLISH))
+        .endObject();
+      json.prop("retentionDays", retentionDays)
+        .prop("completeFrom", completeFrom.toString());
+    }
 
     Fixes totals = aggregator.totals();
     json.name("totals").beginObject();
-    writeFixes(json, totals);
-    json.prop("averageTimeToFixMs", totals.timesToFix().average())
-      .prop("open", totals.open())
-      .prop("openPastSla", totals.openPastSla())
-      .endObject();
-
-    json.name("previous").beginObject()
-      .prop("from", previous.from().toString())
-      .prop("to", previous.to().toString())
-      .prop("complete", !previous.from().isBefore(completeFrom));
-    writeFixes(json, aggregator.previousTotals());
+    if (withFixes) {
+      writeFixes(json, totals);
+      json.prop("averageTimeToFixMs", totals.timesToFix().average());
+    }
+    if (withOpen) {
+      json.prop("open", totals.open())
+        .prop("openPastSla", totals.openPastSla());
+    }
     json.endObject();
+
+    if (withFixes) {
+      json.name("previous").beginObject()
+        .prop("from", previous.from().toString())
+        .prop("to", previous.to().toString())
+        .prop("complete", !previous.from().isBefore(completeFrom));
+      writeFixes(json, aggregator.previousTotals());
+      json.endObject();
+    }
 
     json.name("severities").beginArray();
     for (Map.Entry<String, Severity> entry : aggregator.severities().entrySet()) {
@@ -172,22 +210,28 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
       json.beginObject()
         .prop("severity", entry.getKey())
         .prop("slaDays", severity.slaDays());
-      writeFixes(json, severity.fixes());
-      json.prop("open", severity.open())
-        .prop("openPastSla", severity.openPastSla())
-        .prop("oldestOpenAgeMs", severity.open() == 0 ? null : severity.oldestOpenAgeMs())
-        .endObject();
-    }
-    json.endArray();
-
-    json.name("timeline").beginArray();
-    List<LocalDate> starts = period.bucketStarts();
-    for (int i = 0; i < starts.size(); i++) {
-      json.beginObject().prop("date", starts.get(i).toString());
-      writeFixes(json, aggregator.buckets().get(i));
+      if (withFixes) {
+        writeFixes(json, severity.fixes());
+      }
+      if (withOpen) {
+        json.prop("open", severity.open())
+          .prop("openPastSla", severity.openPastSla())
+          .prop("oldestOpenAgeMs", severity.open() == 0 ? null : severity.oldestOpenAgeMs());
+      }
       json.endObject();
     }
     json.endArray();
+
+    if (withFixes) {
+      json.name("timeline").beginArray();
+      List<LocalDate> starts = period.bucketStarts();
+      for (int i = 0; i < starts.size(); i++) {
+        json.beginObject().prop("date", starts.get(i).toString());
+        writeFixes(json, aggregator.buckets().get(i));
+        json.endObject();
+      }
+      json.endArray();
+    }
     json.endObject();
   }
 

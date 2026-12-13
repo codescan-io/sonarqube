@@ -175,7 +175,10 @@ public class IssueAuditAction implements AnalyticsWsAction {
   private Summary summarize(DbSession dbSession, IssueAuditQuery query) {
     Map<String, UserActivity> activities = new HashMap<>();
     int[] total = {0};
-    dbClient.issueChangeDao().scrollAuditChangesForOrganization(dbSession, query, context -> {
+    // the main branches first, then their changes a few branches at a time: no query covers the whole organization at once
+    List<String> branchUuids = dbClient.branchDao().selectMainBranchUuidsByOrganization(dbSession, query.getOrganizationUuid(),
+      query.getProjectUuid());
+    dbClient.issueChangeDao().scrollAuditChangesOfBranches(dbSession, query, branchUuids, context -> {
       total[0]++;
       IssueAuditChangeDto change = context.getResultObject();
       Classified classified = AuditActionClassifier.classify(change.getChangeType(), change.getChangeData(), query.getCategories());
@@ -200,7 +203,7 @@ public class IssueAuditAction implements AnalyticsWsAction {
       .prop("issueKey", change.getIssueKey())
       .prop("type", AnalyticsIssues.typeName(change.getIssueType()))
       .prop("severity", change.getSeverity())
-      .prop("rule", change.getRuleRepository() + ":" + change.getRuleKey())
+      .prop("rule", change.getRuleKey() == null ? null : (change.getRuleRepository() + ":" + change.getRuleKey()))
       .prop("ruleName", change.getRuleName())
       .prop("projectKey", change.getProjectKey())
       .prop("projectName", change.getProjectName())

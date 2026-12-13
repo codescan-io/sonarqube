@@ -145,10 +145,18 @@ class ExceptionGovernanceActionIT {
     db.issues().insert(rule, other.getMainBranchDto(), db.components().insertFile(other.getMainBranchDto()),
       i -> i.setType(1).setStatus("RESOLVED").setResolution("FALSE-POSITIVE"));
 
+    db.issues().insertHotspot(db.rules().insertHotspotRule(), other.getMainBranchComponent(),
+      db.components().insertFile(other.getMainBranchDto()));
+
     String json = call().setParam("statuses", "FALSE_POSITIVE").setParam("project", project.projectKey()).execute().getInput();
 
-    assertJson(json).isSimilarTo("{\"summary\": {\"accepted\": 1, \"falsePositive\": 2}, \"paging\": {\"total\": 1}, " +
+    // the summary covers the project picked, like the list
+    assertJson(json).isSimilarTo("{\"summary\": {\"accepted\": 1, \"falsePositive\": 1, \"hotspotsToReview\": 0}, " +
+      "\"paging\": {\"total\": 1}, " +
       "\"exceptions\": [{\"issueStatus\": \"FALSE_POSITIVE\", \"projectKey\": \"" + project.projectKey() + "\"}]}");
+    // and every project without one, as before
+    assertJson(call().execute().getInput()).isSimilarTo(
+      "{\"summary\": {\"accepted\": 1, \"falsePositive\": 2, \"hotspotsToReview\": 1}, \"paging\": {\"total\": 3}}");
   }
 
   @Test

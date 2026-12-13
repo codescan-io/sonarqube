@@ -84,7 +84,8 @@ public interface IssueChangeMapper {
   List<IssueAuditChangeDto> selectAuditChangesForOrganization(@Param("query") IssueAuditQuery query,
     @Param("pagination") Pagination pagination);
 
-  void scrollAuditChangesForOrganization(@Param("query") IssueAuditQuery query, ResultHandler<IssueAuditChangeDto> handler);
+  void scrollAuditChangesOfBranches(@Param("query") IssueAuditQuery query, @Param("branchUuids") List<String> branchUuids,
+    ResultHandler<IssueAuditChangeDto> handler);
 
   List<IssueAuditChangeDto> selectResolutionAndSeverityChangesOnBranch(@Param("branchUuid") String branchUuid,
     @Param("fromDate") long fromDate, @Param("toDate") long toDate, @Param("minCreatedAt") long minCreatedAt);

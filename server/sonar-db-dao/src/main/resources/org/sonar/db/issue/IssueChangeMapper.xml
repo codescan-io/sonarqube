@@ -344,20 +344,28 @@
     comp.path as filePath
   </sql>
 
-  <!-- the changes of an organization's issues, without the file of each issue: the rules join keeps only the changes that can
-       be listed, so the total matches the pages -->
+  <!-- the changes of an organization's issues, without the file of each issue -->
+  <!-- no join on rules: every issue has its rule, which is never deleted, so the join only cost a lookup per change. The issues
+       join stays: it leaves out a change whose issue is gone, as before -->
   <sql id="auditChangesNarrowFromWhere">
     from issue_changes c
     inner join issues i on i.kee = c.issue_key
     inner join project_branches pb on pb.uuid = c.project_uuid and pb.is_main = ${_true}
     inner join projects p on p.uuid = pb.project_uuid
-    inner join rules r on r.uuid = i.rule_uuid
     <include refid="auditChangesWhere"/>
   </sql>
 
   <sql id="auditChangesWhere">
     where
       p.organization_uuid = #{query.organizationUuid,jdbcType=VARCHAR}
+      <if test="query.projectUuid != null">
+        and p.uuid = #{query.projectUuid,jdbcType=VARCHAR}
+      </if>
+      <include refid="auditChangesFilters"/>
+  </sql>
+
+  <!-- what the query selects among the changes of the branches, whatever selects the branches -->
+  <sql id="auditChangesFilters">
       and c.created_at &gt;= #{query.minCreatedAt,jdbcType=BIGINT}
       and coalesce(c.issue_change_creation_date, c.created_at) &gt;= #{query.fromDate,jdbcType=BIGINT}
       and coalesce(c.issue_change_creation_date, c.created_at) &lt; #{query.toDate,jdbcType=BIGINT}
@@ -387,9 +395,6 @@
       <if test="query.userUuid != null">
         and c.user_login = #{query.userUuid,jdbcType=VARCHAR}
       </if>
-      <if test="query.projectUuid != null">
-        and p.uuid = #{query.projectUuid,jdbcType=VARCHAR}
-      </if>
   </sql>
 
   <!-- the page is chosen first on narrow rows, then only its changes are joined to their file: sorting every change of the
@@ -406,19 +411,27 @@
     inner join issues i on i.kee = c.issue_key
     inner join project_branches pb on pb.uuid = c.project_uuid
     inner join projects p on p.uuid = pb.project_uuid
-    inner join rules r on r.uuid = i.rule_uuid
+    left outer join rules r on r.uuid = i.rule_uuid
     left outer join components comp on comp.uuid = i.component_uuid
     order by page.pageChangedAt desc, page.pageUuid
   </select>
 
   <!-- only what a summary of every change needs: who made it, and what it was -->
-  <select id="scrollAuditChangesForOrganization" parameterType="map" resultType="org.sonar.db.issue.IssueAuditChangeDto"
+  <!-- the changes of a few main branches at a time, read through issue_changes_project_created for each of them -->
+  <select id="scrollAuditChangesOfBranches" parameterType="map" resultType="org.sonar.db.issue.IssueAuditChangeDto"
           fetchSize="${_scrollFetchSize}" resultSetType="FORWARD_ONLY">
     select
       c.change_type as changeType,
       c.change_data as changeData,
       c.user_login as userUuid
-    <include refid="auditChangesNarrowFromWhere"/>
+    from issue_changes c
+    inner join issues i on i.kee = c.issue_key
+    where
+      c.project_uuid in
+      <foreach collection="branchUuids" open="(" close=")" item="branchUuid" separator=",">
+        #{branchUuid,jdbcType=VARCHAR}
+      </foreach>
+      <include refid="auditChangesFilters"/>
   </select>
 
   <select id="selectResolutionAndSeverityChangesOnBranch" parameterType="map" resultType="org.sonar.db.issue.IssueAuditChangeDto">

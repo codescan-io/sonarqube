@@ -51,6 +51,7 @@ import static org.sonar.api.issue.Issue.RESOLUTION_REMOVED;
 import static org.sonar.api.issue.Issue.RESOLUTION_WONT_FIX;
 import static org.sonar.api.utils.DateUtils.formatDateTime;
 import static org.sonar.server.analytics.ws.AnalyticsWsSupport.PARAM_ORGANIZATION;
+import static org.sonar.server.exceptions.BadRequestException.checkRequest;
 
 /**
  * The custom rules of an organization (rules created from a template, such as XPath or AI generated rules) and the findings they
@@ -108,6 +109,7 @@ public class CustomRulesAction implements AnalyticsWsAction {
       OrganizationDto organization = support.checkCanViewAnalytics(dbSession, request.mandatoryParam(PARAM_ORGANIZATION));
       String projectUuid = support.checkProjectUuid(dbSession, organization, request);
       Set<String> include = new HashSet<>(request.mandatoryParamAsStrings(PARAM_INCLUDE));
+      checkRequest(!include.isEmpty(), "At least one value is required for '%s'", PARAM_INCLUDE);
       boolean withCounts = include.contains(COUNTS);
       AnalyticsPeriod period = null;
       if (include.contains(TIMELINE)) {
