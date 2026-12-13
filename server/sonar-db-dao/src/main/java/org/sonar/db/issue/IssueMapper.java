@@ -151,12 +151,10 @@ public interface IssueMapper {
     @Param("fromDate") long fromDate,
     @Param("toDate") long toDate, ResultHandler<Long> handler);
 
-  void scrollFixedSecurityIssuesForOrganization(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
-    @Param("fromDate") long fromDate,
+  void scrollFixedSecurityIssuesOfBranches(@Param("branchUuids") List<String> branchUuids, @Param("fromDate") long fromDate,
     @Param("toDate") long toDate, ResultHandler<SecurityIssueDatesDto> handler);
 
-  List<SecurityOpenIssuesCountDto> countOpenSecurityIssuesForOrganization(@Param("organizationUuid") String organizationUuid,
-    @Nullable @Param("projectUuid") String projectUuid,
+  List<SecurityOpenIssuesCountDto> countOpenSecurityIssuesOfBranches(@Param("branchUuids") List<String> branchUuids,
     @Param("slaCutoffs") Map<String, Long> slaCutoffs, @Param("defaultSlaCutoff") long defaultSlaCutoff);
 
   List<AnalyticsIssueDto> selectExceptionsForOrganization(@Param("organizationUuid") String organizationUuid,
@@ -167,9 +165,10 @@ public interface IssueMapper {
     @Nullable @Param("projectUuid") String projectUuid);
 
   List<IssueGroupCountDto> countExceptionsByExpiryForOrganization(@Param("organizationUuid") String organizationUuid,
-    @Param("now") long now, @Param("soon") long soon);
+    @Nullable @Param("projectUuid") String projectUuid, @Param("now") long now, @Param("soon") long soon);
 
-  int countHotspotsToReviewForOrganization(@Param("organizationUuid") String organizationUuid);
+  int countHotspotsToReviewForOrganization(@Param("organizationUuid") String organizationUuid,
+    @Nullable @Param("projectUuid") String projectUuid);
 
   List<AnalyticsIssueDto> selectIssuesCreatedOnBranch(@Param("branchUuid") String branchUuid, @Param("fromDate") long fromDate,
     @Nullable @Param("toDate") Long toDate, @Param("pagination") Pagination pagination);

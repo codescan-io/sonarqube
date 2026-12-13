@@ -19,6 +19,7 @@
  */
 package org.sonar.db.issue;
 
+import com.google.common.collect.Lists;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +38,9 @@ import static org.sonar.db.DatabaseUtils.executeLargeInputsWithoutOutput;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
 
 public class IssueChangeDao implements Dao {
+
+  /** Main branches whose changes each audit summary query reads. */
+  static final int AUDIT_BRANCHES_PER_QUERY = 50;
 
   private static final long CREATED_AT_MARGIN_MS = 24L * 60 * 60 * 1000;
 
@@ -167,9 +171,25 @@ public class IssueChangeDao implements Dao {
     return mapper(dbSession).selectAuditChangesForOrganization(query, pagination);
   }
 
-  /** Streams the type, data and author of every change of the query, in no order: the other fields are left null. */
-  public void scrollAuditChangesForOrganization(DbSession dbSession, IssueAuditQuery query, ResultHandler<IssueAuditChangeDto> handler) {
-    mapper(dbSession).scrollAuditChangesForOrganization(query, handler);
+  /**
+   * Streams the type, data and author of every change of the query, in no order: the other fields are left null.
+   * {@code mainBranchUuids} are the main branches the query covers, those of its organization or of its project; they are read
+   * {@value #AUDIT_BRANCHES_PER_QUERY} at a time, so that no single query covers a whole organization.
+   */
+  public void scrollAuditChangesOfBranches(DbSession dbSession, IssueAuditQuery query, List<String> mainBranchUuids,
+    ResultHandler<IssueAuditChangeDto> handler) {
+    boolean[] stopped = {false};
+    ResultHandler<IssueAuditChangeDto> stopping = context -> {
+      handler.handleResult(context);
+      stopped[0] = context.isStopped();
+    };
+    for (List<String> branches : Lists.partition(mainBranchUuids, AUDIT_BRANCHES_PER_QUERY)) {
+      mapper(dbSession).scrollAuditChangesOfBranches(query, branches, stopping);
+      // a handler that stops ends the whole scroll, not only the query of its group of branches
+      if (stopped[0]) {
+        return;
+      }
+    }
   }
 
   /** Changes of the resolution or severity of the issues (not hotspots) of a branch made in ({@code fromDate}, {@code toDate}], oldest first. */

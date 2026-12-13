@@ -63,7 +63,9 @@ public interface CeActivityMapper {
 
   int countForOrganizationAnalytics(@Param("query") AnalyticsTaskQuery query);
 
-  List<AnalyticsProjectTaskStatusDto> selectCurrentStatusesForOrganization(@Param("organizationUuid") String organizationUuid);
+  List<String> selectProjectUuidsOfOrganization(@Param("organizationUuid") String organizationUuid);
+
+  List<AnalyticsProjectTaskStatusDto> selectCurrentStatusesOfProjects(@Param("projectUuids") List<String> projectUuids);
 
   List<AnalyticsProjectActivityDto> selectAnalyzedProjects(@Param("organizationUuid") String organizationUuid,
     @Nullable @Param("projectUuid") String projectUuid, @Param("fromSubmittedAt") long fromSubmittedAt, @Param("toSubmittedAt") long toSubmittedAt, @Param("pagination") Pagination pagination);

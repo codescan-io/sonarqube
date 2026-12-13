@@ -23,6 +23,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import javax.annotation.Nullable;
 import org.apache.ibatis.annotations.Param;
 
 public interface BranchMapper {
@@ -75,6 +76,9 @@ public interface BranchMapper {
   Optional<BranchDto> selectMainBranchByProjectUuid(String projectUuid);
 
   List<BranchDto> selectMainBranchesByProjectUuids(@Param("projectUuids") Collection<String> projectUuids);
+
+  List<String> selectMainBranchUuidsByOrganization(@Param("organizationUuid") String organizationUuid,
+    @Nullable @Param("projectUuid") String projectUuid, @Nullable @Param("qualifier") String qualifier);
 
   List<BranchMeasuresDto> selectBranchMeasuresWithCaycMetric(long yesterday);
 }

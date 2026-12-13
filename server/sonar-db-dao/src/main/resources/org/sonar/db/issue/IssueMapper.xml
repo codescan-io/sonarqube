@@ -1263,24 +1263,25 @@
       and i.issue_creation_date &gt;= #{fromDate,jdbcType=BIGINT}
       and i.issue_creation_date &lt; #{toDate,jdbcType=BIGINT}
   </select>
-  <sql id="securityIssuesOfOrganization">
+  <!-- issues (not hotspots) with a security impact of the given main branches. Asked a few branches at a time, each query reads
+       their issues through the issues_project_* indexes and looks up their impact by key, rather than joining every issue of the
+       organization at once, which can turn into a scan of the whole issues_impacts table -->
+  <sql id="securityIssuesOfBranches">
     from issues i
     inner join issues_impacts ii on ii.issue_key = i.kee and ii.software_quality = 'SECURITY'
-    inner join project_branches pb on pb.uuid = i.project_uuid and pb.is_main = ${_true}
-    inner join projects p on p.uuid = pb.project_uuid
     where
-      p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
-      <if test="projectUuid != null">
-        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
-      </if>
+      i.project_uuid in
+      <foreach collection="branchUuids" open="(" close=")" item="branchUuid" separator=",">
+        #{branchUuid,jdbcType=VARCHAR}
+      </foreach>
       and i.issue_type &lt;&gt; 4
       and i.issue_creation_date is not null
   </sql>
 
-  <select id="scrollFixedSecurityIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.SecurityIssueDatesDto"
+  <select id="scrollFixedSecurityIssuesOfBranches" parameterType="map" resultType="org.sonar.db.issue.SecurityIssueDatesDto"
           fetchSize="${_scrollFetchSize}" resultSetType="FORWARD_ONLY">
     select ii.severity as severity, i.issue_creation_date as createdAt, i.issue_close_date as closedAt
-    <include refid="securityIssuesOfOrganization"/>
+    <include refid="securityIssuesOfBranches"/>
       and i.status = 'CLOSED'
       and i.resolution = 'FIXED'
       <!-- served by issues_project_close_date for each main branch. No bound on updated_at: its index spans every
@@ -1290,7 +1291,7 @@
   </select>
 
   <!-- counted in the database: an organization can have many open issues, and only a few figures per severity are needed -->
-  <select id="countOpenSecurityIssuesForOrganization" parameterType="map" resultType="org.sonar.db.issue.SecurityOpenIssuesCountDto">
+  <select id="countOpenSecurityIssuesOfBranches" parameterType="map" resultType="org.sonar.db.issue.SecurityOpenIssuesCountDto">
     select t.severity as severity, count(1) as count, sum(t.pastSla) as pastSla, min(t.createdAt) as oldestCreatedAt
     from (
       select
@@ -1304,7 +1305,7 @@
           when i.issue_creation_date &lt; #{defaultSlaCutoff,jdbcType=BIGINT} then 1
           else 0
         end as pastSla
-      <include refid="securityIssuesOfOrganization"/>
+      <include refid="securityIssuesOfBranches"/>
         and i.resolution is null
     ) t
     group by t.severity
@@ -1384,6 +1385,9 @@
       inner join projects p on p.uuid = pb.project_uuid
       where
         p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+        <if test="projectUuid != null">
+          and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+        </if>
         and i.issue_type &lt;&gt; 4
         and i.resolution in ('WONTFIX', 'FALSE-POSITIVE')
     ) t
@@ -1397,6 +1401,9 @@
     inner join projects p on p.uuid = pb.project_uuid
     where
       p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
       and i.issue_type = 4
       and i.status = 'TO_REVIEW'
   </select>

@@ -44,6 +44,13 @@ public interface ProjectMeasureMapper {
 
   void insert(ProjectMeasureDto projectMeasureDto);
 
-  void scrollMainBranchHistoryForOrganization(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
-    @Param("periodStart") long periodStart, @Param("toDate") long toDate, @Param("metricKeys") List<String> metricKeys, ResultHandler<MainBranchMeasureHistoryDto> handler);
+  List<MainBranchMeasureHistoryDto> selectMainBranchMeasuresOfLatestAnalysisBefore(@Param("branchUuids") List<String> branchUuids,
+    @Param("periodStart") long periodStart, @Param("metricKeys") List<String> metricKeys);
+
+  List<MainBranchMeasureHistoryDto> selectMainBranchMeasuresLatestByMetricBefore(@Param("branchUuids") List<String> branchUuids,
+    @Param("periodStart") long periodStart, @Param("metricKeys") List<String> metricKeys);
+
+  void scrollMainBranchMeasuresInPeriod(@Param("organizationUuid") String organizationUuid, @Nullable @Param("projectUuid") String projectUuid,
+    @Param("periodStart") long periodStart, @Param("toDate") long toDate, @Param("metricKeys") List<String> metricKeys,
+    ResultHandler<MainBranchMeasureHistoryDto> handler);
 }

@@ -30,6 +30,7 @@ import org.sonar.db.Dao;
 import org.sonar.db.DbSession;
 import org.sonar.db.Pagination;
 
+import static org.sonar.db.DatabaseUtils.executeLargeInputs;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
 
 public class CeActivityDao implements Dao {
@@ -93,7 +94,9 @@ public class CeActivityDao implements Dao {
    * {@code api/ce/component} picks its current one from.
    */
   public List<AnalyticsProjectTaskStatusDto> selectCurrentStatusesForOrganization(DbSession dbSession, String organizationUuid) {
-    return mapper(dbSession).selectCurrentStatusesForOrganization(organizationUuid);
+    CeActivityMapper mapper = mapper(dbSession);
+    // the organization's projects first, then their last tasks a few hundred projects at a time
+    return executeLargeInputs(mapper.selectProjectUuidsOfOrganization(organizationUuid), mapper::selectCurrentStatusesOfProjects);
   }
 
   /**

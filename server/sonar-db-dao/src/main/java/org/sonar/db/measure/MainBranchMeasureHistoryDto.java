@@ -25,6 +25,8 @@ import javax.annotation.CheckForNull;
 public class MainBranchMeasureHistoryDto {
   // set by reflection by MyBatis
   private String projectUuid;
+  // only on the rows of the state before a period
+  private String branchUuid;
   private long analysisDate;
   private String metricKey;
   private Double value;
@@ -34,10 +36,16 @@ public class MainBranchMeasureHistoryDto {
     return projectUuid;
   }
 
+  public String getBranchUuid() {
+    return branchUuid;
+  }
+
   public long getAnalysisDate() {
     return analysisDate;
   }
 
+  /** Missing only on a row of an analysis that saved none of the metrics asked for. */
+  @CheckForNull
   public String getMetricKey() {
     return metricKey;
   }
@@ -54,6 +62,11 @@ public class MainBranchMeasureHistoryDto {
 
   public MainBranchMeasureHistoryDto setProjectUuid(String projectUuid) {
     this.projectUuid = projectUuid;
+    return this;
+  }
+
+  public MainBranchMeasureHistoryDto setBranchUuid(String branchUuid) {
+    this.branchUuid = branchUuid;
     return this;
   }
 

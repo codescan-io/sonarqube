@@ -264,7 +264,7 @@ export interface SecurityRemediation {
   totals: RemediationFixes & { averageTimeToFixMs?: number; open: number; openPastSla: number };
 }
 
-export function getSecurityRemediation(data: {
+export async function getSecurityRemediation(data: {
   from: string;
   interval?: AnalyticsInterval;
   organization: string;
@@ -273,8 +273,47 @@ export function getSecurityRemediation(data: {
   timeZone?: string;
   to?: string;
 }): Promise<SecurityRemediation> {
-  return cachedGet('/api/analytics/security_remediation', data);
+  const url = '/api/analytics/security_remediation';
+  const { organization, project } = data;
+  /*
+   * Two requests in parallel, each a part of the answer: the fixes of the period, and the issues still open. The open issues do
+   * not depend on the period and are the costly part, so they are cached apart and a change of period reuses them. Read from
+   * the cache, the open issues can be up to the cache's lifetime (a minute) older than the fixes: an issue fixed in between can
+   * show both as fixed and as still open until the cache expires.
+   */
+  const [fixes, open] = await Promise.all([
+    cachedGet<Omit<SecurityRemediation, 'severities' | 'totals'> & SecurityRemediationPart>(url, {
+      ...data,
+      include: 'fixes',
+    }),
+    cachedGet<SecurityRemediationPart>(url, { include: 'open', organization, project }),
+  ]);
+  const openBySeverity = new Map(open.severities.map((severity) => [severity.severity, severity]));
+  const fixedSeverities = new Set(fixes.severities.map(({ severity }) => severity));
+  return {
+    ...fixes,
+    severities: [
+      ...fixes.severities,
+      // a severity only seen among the open issues, after those of the SLA
+      ...open.severities.filter(({ severity }) => !fixedSeverities.has(severity)),
+    ].map((severity) => ({
+      ...ZERO_FIXES,
+      open: 0,
+      openPastSla: 0,
+      ...severity,
+      ...openBySeverity.get(severity.severity),
+    })) as SecurityRemediation['severities'],
+    totals: { ...ZERO_FIXES, ...fixes.totals, ...open.totals } as SecurityRemediation['totals'],
+  };
 }
+
+/** One of the two parts of the answer: each severity and the totals have only that part's fields. */
+interface SecurityRemediationPart {
+  severities: Array<Partial<SecurityRemediation['severities'][number]> & { severity: string }>;
+  totals: Partial<SecurityRemediation['totals']>;
+}
+
+const ZERO_FIXES = { fixed: 0, fixedWithinSla: 0 };
 
 export interface QualityTrendPoint {
   // acceptedIssues, bySeverity, byType and falsePositiveIssues are missing from servers older than the governance reports.
@@ -426,7 +465,8 @@ export interface AuditChange {
   issueKey: string;
   projectKey: string;
   projectName?: string;
-  rule: string;
+  /** Missing when the rule of the issue no longer exists. */
+  rule?: string;
   ruleName?: string;
   severity?: string;
   text?: string;
@@ -589,6 +629,7 @@ type CustomRuleTimeline = Pick<CustomRuleStats, 'closed' | 'introduced' | 'key' 
 /**
  * The custom rules with their issues, and what they raised and closed over the period. The issue counts do not depend on the
  * period and are the costly part, so they are asked apart and cached: a change of period only asks for the timeline again.
+ * Read from the cache, the counts can be up to the cache's lifetime (a minute) older than the timeline.
  */
 export async function getCustomRules(data: {
   from: string;

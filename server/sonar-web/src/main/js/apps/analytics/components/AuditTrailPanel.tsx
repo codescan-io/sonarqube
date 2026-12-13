@@ -382,7 +382,9 @@ function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
               </span>
             </ContentCell>
             <ContentCell>
-              <span className="sw-min-w-0 sw-break-words">{change.ruleName ?? change.rule}</span>
+              <span className="sw-min-w-0 sw-break-words">
+                {change.ruleName ?? change.rule ?? '—'}
+              </span>
             </ContentCell>
           </TableRow>
         );

@@ -79,10 +79,12 @@ public class IssueAuditChangeDto {
     return severity;
   }
 
+  @CheckForNull
   public String getRuleRepository() {
     return ruleRepository;
   }
 
+  @CheckForNull
   public String getRuleKey() {
     return ruleKey;
   }

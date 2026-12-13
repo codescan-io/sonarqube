@@ -23,6 +23,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.annotation.CheckForNull;
+import javax.annotation.Nullable;
 import org.sonar.db.issue.SecurityIssueDatesDto;
 import org.sonar.db.issue.SecurityOpenIssuesCountDto;
 import org.sonar.server.analytics.ws.ActivityAggregator.Durations;
@@ -41,7 +43,10 @@ class SecurityRemediationAggregator {
   /** Severities that are not in the SLA get the most lenient one. */
   private static final int UNKNOWN_SEVERITY_SLA_DAYS = 365;
 
+  // missing when only the open issues are asked for, which do not depend on a period
+  @Nullable
   private final AnalyticsPeriod current;
+  @Nullable
   private final AnalyticsPeriod previous;
   private final long now;
   private final Map<String, Severity> severities = new LinkedHashMap<>();
@@ -49,12 +54,14 @@ class SecurityRemediationAggregator {
   private final Fixes previousTotals = new Fixes();
   private final List<Fixes> buckets = new ArrayList<>();
 
-  SecurityRemediationAggregator(AnalyticsPeriod current, Map<String, Integer> slaDays, long now) {
+  SecurityRemediationAggregator(@Nullable AnalyticsPeriod current, Map<String, Integer> slaDays, long now) {
     this.current = current;
-    this.previous = current.previous();
+    this.previous = current == null ? null : current.previous();
     this.now = now;
     slaDays.forEach((severity, days) -> severities.put(severity, new Severity(days)));
-    current.bucketStarts().forEach(start -> buckets.add(new Fixes()));
+    if (current != null) {
+      current.bucketStarts().forEach(start -> buckets.add(new Fixes()));
+    }
   }
 
   private static Map<String, Integer> defaultSlaDays() {
@@ -69,14 +76,19 @@ class SecurityRemediationAggregator {
 
   /** Fixes are read from the start of the previous period, to compare with it. */
   long scrollFromMs() {
-    return previous.startMs();
+    return periods()[1].startMs();
   }
 
   long scrollToMs() {
-    return current.endMs();
+    return periods()[0].endMs();
   }
 
   void addFixed(SecurityIssueDatesDto issue) {
+    AnalyticsPeriod current = this.current;
+    AnalyticsPeriod previous = this.previous;
+    if (current == null || previous == null) {
+      throw new IllegalStateException("Fixes are counted over a period");
+    }
     Long closedAt = issue.getClosedAt();
     if (closedAt == null || closedAt < previous.startMs() || closedAt >= current.endMs()) {
       return;
@@ -119,14 +131,24 @@ class SecurityRemediationAggregator {
     severity.oldestOpenAgeMs = Math.max(severity.oldestOpenAgeMs, Math.max(0, now - count.getOldestCreatedAt()));
   }
 
+  /** The period and the one before it, which only the fixes need. */
+  private AnalyticsPeriod[] periods() {
+    if (current == null || previous == null) {
+      throw new IllegalStateException("Fixes are counted over a period");
+    }
+    return new AnalyticsPeriod[] {current, previous};
+  }
+
   private Severity severity(String name) {
     return severities.computeIfAbsent(name, k -> new Severity(UNKNOWN_SEVERITY_SLA_DAYS));
   }
 
+  @CheckForNull
   AnalyticsPeriod current() {
     return current;
   }
 
+  @CheckForNull
   AnalyticsPeriod previous() {
     return previous;
   }

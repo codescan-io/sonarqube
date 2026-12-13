@@ -20,6 +20,7 @@
 package org.sonar.db.issue;
 
 import com.google.common.collect.Lists;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,10 @@ import static org.sonar.db.DatabaseUtils.executeLargeInputs;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
 
 public class IssueDao implements Dao {
+
+  /** Main branches read by each security remediation query: small enough for a short query, few enough queries in all. */
+  static final int SECURITY_BRANCHES_PER_QUERY = 50;
+
   public static final int DEFAULT_PAGE_SIZE = 1000;
   public static final int BIG_PAGE_SIZE = 1000000;
 
@@ -351,23 +356,40 @@ public class IssueDao implements Dao {
   }
 
   /**
-   * Streams the issues (not hotspots) with a security impact of the organization's main branches that were fixed, and closed,
-   * in the period; only those of the project {@code projectUuid} when it is set. Closed issues are deleted after the closed issues
-   * retention period.
+   * Streams the issues (not hotspots) with a security impact of the main branches {@code mainBranchUuids} that were fixed, and
+   * closed, in [{@code fromDate}, {@code toDate}). Closed issues are deleted after the closed issues retention period.
+   * The branches are read {@value #SECURITY_BRANCHES_PER_QUERY} at a time, so that no single query covers a whole organization.
    */
-  public void scrollFixedSecurityIssuesForOrganization(DbSession session, String organizationUuid, @Nullable String projectUuid,
-    long fromDate, long toDate, ResultHandler<SecurityIssueDatesDto> handler) {
-    mapper(session).scrollFixedSecurityIssuesForOrganization(organizationUuid, projectUuid, fromDate, toDate, handler);
+  public void scrollFixedSecurityIssuesOfBranches(DbSession session, List<String> mainBranchUuids, long fromDate, long toDate,
+    ResultHandler<SecurityIssueDatesDto> handler) {
+    boolean[] stopped = {false};
+    ResultHandler<SecurityIssueDatesDto> stopping = context -> {
+      handler.handleResult(context);
+      stopped[0] = context.isStopped();
+    };
+    for (List<String> branches : Lists.partition(mainBranchUuids, SECURITY_BRANCHES_PER_QUERY)) {
+      mapper(session).scrollFixedSecurityIssuesOfBranches(branches, fromDate, toDate, stopping);
+      // a handler that stops ends the whole scroll, not only the query of its group of branches
+      if (stopped[0]) {
+        return;
+      }
+    }
   }
 
   /**
-   * The unresolved issues (not hotspots) with a security impact of the organization's main branches, by severity of that impact.
-   * An issue is past its SLA when it was created before the cutoff of its severity in {@code slaCutoffs}, or before
-   * {@code defaultSlaCutoff} for a severity that is not in it. Only those of the project {@code projectUuid} when it is set.
+   * The unresolved issues (not hotspots) with a security impact of the main branches {@code mainBranchUuids}, by severity of that
+   * impact. An issue is past its SLA when it was created before the cutoff of its severity in {@code slaCutoffs}, or before
+   * {@code defaultSlaCutoff} for a severity that is not in it.
+   * The branches are counted {@value #SECURITY_BRANCHES_PER_QUERY} at a time: a severity can so come back once per group of
+   * branches, and its counts are to be added up, its oldest creation date the earliest of them.
    */
-  public List<SecurityOpenIssuesCountDto> countOpenSecurityIssuesForOrganization(DbSession session, String organizationUuid,
-    @Nullable String projectUuid, Map<String, Long> slaCutoffs, long defaultSlaCutoff) {
-    return mapper(session).countOpenSecurityIssuesForOrganization(organizationUuid, projectUuid, slaCutoffs, defaultSlaCutoff);
+  public List<SecurityOpenIssuesCountDto> countOpenSecurityIssuesOfBranches(DbSession session, List<String> mainBranchUuids,
+    Map<String, Long> slaCutoffs, long defaultSlaCutoff) {
+    List<SecurityOpenIssuesCountDto> counts = new ArrayList<>();
+    for (List<String> branches : Lists.partition(mainBranchUuids, SECURITY_BRANCHES_PER_QUERY)) {
+      counts.addAll(mapper(session).countOpenSecurityIssuesOfBranches(branches, slaCutoffs, defaultSlaCutoff));
+    }
+    return counts;
   }
 
   /**
@@ -387,14 +409,19 @@ public class IssueDao implements Dao {
   /**
    * Accepted and false-positive issues of the organization's main branches by resolution and expiry, the expiry being the group:
    * {@code NONE} without an expiry date, {@code EXPIRED}, {@code SOON} when it expires before {@code soon}, {@code LATER} otherwise.
+   * Only those of the main branch of the project {@code projectUuid} when it is set.
    */
-  public List<IssueGroupCountDto> countExceptionsByExpiryForOrganization(DbSession session, String organizationUuid, long now, long soon) {
-    return mapper(session).countExceptionsByExpiryForOrganization(organizationUuid, now, soon);
+  public List<IssueGroupCountDto> countExceptionsByExpiryForOrganization(DbSession session, String organizationUuid,
+    @Nullable String projectUuid, long now, long soon) {
+    return mapper(session).countExceptionsByExpiryForOrganization(organizationUuid, projectUuid, now, soon);
   }
 
-  /** Security hotspots of the organization's main branches that still have to be reviewed. */
-  public int countHotspotsToReviewForOrganization(DbSession session, String organizationUuid) {
-    return mapper(session).countHotspotsToReviewForOrganization(organizationUuid);
+  /**
+   * Security hotspots of the organization's main branches that still have to be reviewed; only those of the main branch of the
+   * project {@code projectUuid} when it is set.
+   */
+  public int countHotspotsToReviewForOrganization(DbSession session, String organizationUuid, @Nullable String projectUuid) {
+    return mapper(session).countHotspotsToReviewForOrganization(organizationUuid, projectUuid);
   }
 
   /**
