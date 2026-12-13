@@ -84,4 +84,106 @@
     )
   </insert>
 
+  <!-- the state each main branch starts the period with: the latest value of each measure before it, however old, so
+       projects analyzed rarely still count; then every measure of the period, oldest first -->
+  <!-- the measures of the latest analysis of each of a few main branches before the period: a lookup per branch through
+       snapshots_root_status_created, rather than a pass over every past analysis of the organization. A branch with such an
+       analysis always has a row, with no metric when the analysis saved none of them: a branch without any row was not analyzed
+       before the period, and has no older value to look for -->
+  <select id="selectMainBranchMeasuresOfLatestAnalysisBefore" parameterType="map" resultType="org.sonar.db.measure.MainBranchMeasureHistoryDto">
+    select
+      pb.project_uuid as projectUuid,
+      s.root_component_uuid as branchUuid,
+      s.created_at as analysisDate,
+      m.name as metricKey,
+      pm.value as value,
+      pm.text_value as textValue
+    from (
+      select s2.root_component_uuid as branchUuid, max(s2.created_at) as createdAt
+      from snapshots s2
+      where
+        s2.root_component_uuid in
+        <foreach collection="branchUuids" open="(" close=")" item="branchUuid" separator=",">
+          #{branchUuid,jdbcType=VARCHAR}
+        </foreach>
+        and s2.status = 'P'
+        and s2.created_at &lt; #{periodStart,jdbcType=BIGINT}
+      group by s2.root_component_uuid
+    ) latest
+    inner join snapshots s on s.root_component_uuid = latest.branchUuid and s.created_at = latest.createdAt and s.status = 'P'
+    inner join project_branches pb on pb.uuid = s.root_component_uuid
+    left outer join project_measures pm on pm.analysis_uuid = s.uuid and pm.component_uuid = s.root_component_uuid
+      and pm.metric_uuid in (
+        select m2.uuid from metrics m2 where m2.name in
+        <foreach collection="metricKeys" open="(" close=")" item="metricKey" separator=",">
+          #{metricKey,jdbcType=VARCHAR}
+        </foreach>
+      )
+    left outer join metrics m on m.uuid = pm.metric_uuid
+  </select>
+
+  <!-- per main branch and metric, the latest value before the period, however old: for the metrics the latest analysis of a
+       branch did not save, so that every branch starts the period with the value it had -->
+  <select id="selectMainBranchMeasuresLatestByMetricBefore" parameterType="map" resultType="org.sonar.db.measure.MainBranchMeasureHistoryDto">
+    select
+      pb.project_uuid as projectUuid,
+      s.root_component_uuid as branchUuid,
+      s.created_at as analysisDate,
+      m.name as metricKey,
+      pm.value as value,
+      pm.text_value as textValue
+    from (
+      select s2.root_component_uuid as branchUuid, pm2.metric_uuid as metricUuid, max(s2.created_at) as createdAt
+      from snapshots s2
+      inner join project_measures pm2 on pm2.analysis_uuid = s2.uuid and pm2.component_uuid = s2.root_component_uuid
+      inner join metrics m2 on m2.uuid = pm2.metric_uuid
+      where
+        s2.root_component_uuid in
+        <foreach collection="branchUuids" open="(" close=")" item="branchUuid" separator=",">
+          #{branchUuid,jdbcType=VARCHAR}
+        </foreach>
+        and s2.status = 'P'
+        and s2.created_at &lt; #{periodStart,jdbcType=BIGINT}
+        and m2.name in
+        <foreach collection="metricKeys" open="(" close=")" item="metricKey" separator=",">
+          #{metricKey,jdbcType=VARCHAR}
+        </foreach>
+      group by s2.root_component_uuid, pm2.metric_uuid
+    ) latest
+    inner join snapshots s on s.root_component_uuid = latest.branchUuid and s.created_at = latest.createdAt and s.status = 'P'
+    inner join project_measures pm on pm.analysis_uuid = s.uuid and pm.component_uuid = s.root_component_uuid
+      and pm.metric_uuid = latest.metricUuid
+    inner join metrics m on m.uuid = pm.metric_uuid
+    inner join project_branches pb on pb.uuid = s.root_component_uuid
+  </select>
+
+  <select id="scrollMainBranchMeasuresInPeriod" parameterType="map" resultType="org.sonar.db.measure.MainBranchMeasureHistoryDto"
+          fetchSize="${_scrollFetchSize}" resultSetType="FORWARD_ONLY">
+    select
+      p.uuid as projectUuid,
+      s.created_at as analysisDate,
+      m.name as metricKey,
+      pm.value as value,
+      pm.text_value as textValue
+    from snapshots s
+    inner join project_branches pb on pb.uuid = s.root_component_uuid and pb.is_main = ${_true}
+    inner join projects p on p.uuid = pb.project_uuid
+    inner join project_measures pm on pm.analysis_uuid = s.uuid and pm.component_uuid = s.root_component_uuid
+    inner join metrics m on m.uuid = pm.metric_uuid
+    where
+      p.organization_uuid = #{organizationUuid,jdbcType=VARCHAR}
+      <if test="projectUuid != null">
+        and p.uuid = #{projectUuid,jdbcType=VARCHAR}
+      </if>
+      and p.qualifier = 'TRK'
+      and s.status = 'P'
+      and s.created_at &gt;= #{periodStart,jdbcType=BIGINT}
+      and s.created_at &lt; #{toDate,jdbcType=BIGINT}
+      and m.name in
+        <foreach collection="metricKeys" open="(" close=")" item="metricKey" separator=",">
+          #{metricKey,jdbcType=VARCHAR}
+        </foreach>
+    order by analysisDate
+  </select>
+
 </mapper>

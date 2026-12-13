@@ -115,4 +115,10 @@ public interface RuleMapper {
   List<String> selectRules(@Param("query") RuleListQuery query, @Param("pagination") Pagination pagination);
 
   Long countByQuery(@Param("query") RuleListQuery query);
+
+  List<CustomRuleDto> selectCustomRulesOfOrganization(@Param("organizationUuid") String organizationUuid);
+
+  List<String> selectCustomRuleUuidsVisibleToOrganization(@Param("organizationUuid") String organizationUuid);
+
+  List<CustomRuleDto> selectCustomRulesByUuids(@Param("uuids") List<String> uuids);
 }

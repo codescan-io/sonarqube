@@ -80,6 +80,13 @@ public class DbVersion108 implements DbVersion {
       .add(10_8_036, "Create indexes on 'cs_ip_allowlist_range' table", CreateIndexesOnIpAllowlistRangeTable.class)
       .add(10_8_037, "Add 'ip_allowlist_allows_mcp' column to 'organizations' table",
         AddIpAllowlistAllowsMcpColumnToOrganizationsTable.class)
+      .add(10_8_038, "Create index on 'entity_uuid' and 'submitted_at' in 'ce_activity' table", CreateIndexOnCeActivityEntityUuidAndSubmittedAt.class)
+      .add(10_8_039, "Create index on 'project_uuid' and 'created_at' in 'issue_changes' table", CreateIndexOnIssueChangesProjectUuidAndCreatedAt.class)
+      .add(10_8_040, "Create analytics indexes on 'issues' table", CreateAnalyticsIndexesOnIssues.class)
+      .add(10_8_041, "Create index on 'root_component_uuid', 'status' and 'created_at' in 'snapshots' table",
+        CreateIndexOnSnapshotsRootComponentStatusAndCreatedAt.class)
+      .add(10_8_042, "Create index on 'project_uuid' and 'issue_creation_date' in 'issues' table",
+        CreateIndexOnIssuesProjectUuidAndIssueCreationDate.class)
     ;
   }
 

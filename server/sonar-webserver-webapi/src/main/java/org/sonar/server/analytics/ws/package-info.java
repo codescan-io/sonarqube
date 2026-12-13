@@ -18,7 +18,6 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 @ParametersAreNonnullByDefault
-package org.sonar.server.project;
+package org.sonar.server.analytics.ws;
 
 import javax.annotation.ParametersAreNonnullByDefault;
-

@@ -19,6 +19,7 @@
  */
 package org.sonar.db.issue;
 
+import com.google.common.collect.Lists;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +30,7 @@ import org.sonar.core.issue.FieldDiffs;
 import org.sonar.core.util.UuidFactory;
 import org.sonar.db.Dao;
 import org.sonar.db.DbSession;
+import org.sonar.db.Pagination;
 
 import static java.util.Collections.singletonList;
 import static org.sonar.db.DatabaseUtils.executeLargeInputs;
@@ -36,6 +38,11 @@ import static org.sonar.db.DatabaseUtils.executeLargeInputsWithoutOutput;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
 
 public class IssueChangeDao implements Dao {
+
+  /** Main branches whose changes each audit summary query reads. */
+  static final int AUDIT_BRANCHES_PER_QUERY = 50;
+
+  private static final long CREATED_AT_MARGIN_MS = 24L * 60 * 60 * 1000;
 
   /**
    * Leaves room in the 40-character uuid column for the row number the SQL appends. The row number restarts per
@@ -159,7 +166,56 @@ public class IssueChangeDao implements Dao {
     return count == 1;
   }
 
+  /** Changes of the organization's main branch issues and hotspots that the query selects, the most recent first. */
+  public List<IssueAuditChangeDto> selectAuditChangesForOrganization(DbSession dbSession, IssueAuditQuery query, Pagination pagination) {
+    return mapper(dbSession).selectAuditChangesForOrganization(query, pagination);
+  }
+
+  /**
+   * Streams the type, data and author of every change of the query, in no order: the other fields are left null.
+   * {@code mainBranchUuids} are the main branches the query covers, those of its organization or of its project; they are read
+   * {@value #AUDIT_BRANCHES_PER_QUERY} at a time, so that no single query covers a whole organization.
+   */
+  public void scrollAuditChangesOfBranches(DbSession dbSession, IssueAuditQuery query, List<String> mainBranchUuids,
+    ResultHandler<IssueAuditChangeDto> handler) {
+    boolean[] stopped = {false};
+    ResultHandler<IssueAuditChangeDto> stopping = context -> {
+      handler.handleResult(context);
+      stopped[0] = context.isStopped();
+    };
+    for (List<String> branches : Lists.partition(mainBranchUuids, AUDIT_BRANCHES_PER_QUERY)) {
+      mapper(dbSession).scrollAuditChangesOfBranches(query, branches, stopping);
+      // a handler that stops ends the whole scroll, not only the query of its group of branches
+      if (stopped[0]) {
+        return;
+      }
+    }
+  }
+
+  /** Changes of the resolution or severity of the issues (not hotspots) of a branch made in ({@code fromDate}, {@code toDate}], oldest first. */
+  public List<IssueAuditChangeDto> selectResolutionAndSeverityChangesOnBranch(DbSession dbSession, String branchUuid, long fromDate,
+    long toDate) {
+    return mapper(dbSession).selectResolutionAndSeverityChangesOnBranch(branchUuid, fromDate, toDate, fromDate - CREATED_AT_MARGIN_MS);
+  }
+
   private static IssueChangeMapper mapper(DbSession session) {
     return session.getMapper(IssueChangeMapper.class);
+  }
+
+  /**
+   * Streams the changelog entries of the organization's main branch issues made in [{@code fromDate}, {@code toDate}) that touched
+   * the resolution. Entries of closed issues disappear with them, after the closed issues retention period.
+   * <p>
+   * The date of a change cannot be indexed, as it falls back to the row creation date, so the rows are first narrowed down
+   * by creation date, which is indexed. A row is never created before the change it records (changes copied from another
+   * branch get the date of the copy), so this keeps every change of the period; the margin covers a scanner clock ahead of
+   * the server's.
+   * <p>
+   * Only the changes of the issues of the main branch of the project {@code projectUuid} when it is set.
+   */
+  public void scrollResolutionChangesForOrganization(DbSession dbSession, String organizationUuid, @Nullable String projectUuid,
+    long fromDate, long toDate, ResultHandler<IssueResolutionChangeDto> handler) {
+    dbSession.getMapper(IssueChangeMapper.class).scrollResolutionChangesForOrganization(organizationUuid, projectUuid, fromDate, toDate,
+      fromDate - CREATED_AT_MARGIN_MS, handler);
   }
 }

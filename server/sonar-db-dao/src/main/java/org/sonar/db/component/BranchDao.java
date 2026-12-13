@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import javax.annotation.Nullable;
 import org.sonar.api.utils.System2;
 import org.sonar.db.Dao;
 import org.sonar.db.DbSession;
@@ -113,6 +114,20 @@ public class BranchDao implements Dao {
 
   public Optional<BranchDto> selectMainBranchByProjectUuid(DbSession dbSession, String projectUuid) {
     return mapper(dbSession).selectMainBranchByProjectUuid(projectUuid);
+  }
+
+  /**
+   * Uuids of the main branches of the organization's components of every qualifier (projects, applications, portfolios); only
+   * that of the project {@code projectUuid} when it is set.
+   */
+  public List<String> selectMainBranchUuidsByOrganization(DbSession dbSession, String organizationUuid, @Nullable String projectUuid) {
+    return selectMainBranchUuidsByOrganization(dbSession, organizationUuid, projectUuid, null);
+  }
+
+  /** As {@link #selectMainBranchUuidsByOrganization(DbSession, String, String)}, of the given qualifier only when it is set. */
+  public List<String> selectMainBranchUuidsByOrganization(DbSession dbSession, String organizationUuid, @Nullable String projectUuid,
+    @Nullable String qualifier) {
+    return mapper(dbSession).selectMainBranchUuidsByOrganization(organizationUuid, projectUuid, qualifier);
   }
 
   public List<BranchDto> selectMainBranchesByProjectUuids(DbSession dbSession, Collection<String> projectUuids) {

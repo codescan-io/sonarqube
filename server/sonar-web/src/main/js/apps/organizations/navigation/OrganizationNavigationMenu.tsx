@@ -27,6 +27,8 @@ import { Organization } from "../../../types/types";
 import { NavBarTabLink, NavBarTabs } from "~design-system";
 import { getProfilesPath } from "../../quality-profiles/utils";
 import { useCurrentOrganizationKey } from '../../../app/components/current-organization/CurrentOrganizationKeyContext';
+import { canViewAnalytics } from '../../analytics/utils';
+import useAnalyticsEnabled from '../../analytics/useAnalyticsEnabled';
 
 interface OwnProps {
   location: { pathname: string };
@@ -36,6 +38,7 @@ interface OwnProps {
 export default function OrganizationNavigationMenu({ location, organization }: OwnProps) {
   const { actions = {} } = organization;
   const { billing } = useCurrentOrganizationKey();
+  const { enabled: analyticsEnabled } = useAnalyticsEnabled();
   return (
     <NavBarTabs>
       <NavBarTabLink to={`/organizations/${organization.kee}/projects`} text={translate('projects')} />
@@ -51,6 +54,9 @@ export default function OrganizationNavigationMenu({ location, organization }: O
       <NavBarTabLink to={getQualityGatesUrl(organization.kee)} text={translate('quality_gates.page')} />
       <NavBarTabLink to={`/organizations/${organization.kee}/members`} text={translate('organization.members.page')} />
       <OrganizationNavigationExtensions location={location} organization={organization}/>
+      {analyticsEnabled && canViewAnalytics(organization) && (
+        <NavBarTabLink to={`/organizations/${organization.kee}/analytics`} text={translate('analytics.page')} />
+      )}
       {actions.admin && (
         <OrganizationNavigationAdministration
           billing={billing?.details}

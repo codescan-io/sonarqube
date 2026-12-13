@@ -20,6 +20,7 @@
 package org.sonar.db.issue;
 
 import com.google.common.collect.Lists;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,10 @@ import static org.sonar.db.DatabaseUtils.executeLargeInputs;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
 
 public class IssueDao implements Dao {
+
+  /** Main branches read by each security remediation query: small enough for a short query, few enough queries in all. */
+  static final int SECURITY_BRANCHES_PER_QUERY = 50;
+
   public static final int DEFAULT_PAGE_SIZE = 1000;
   public static final int BIG_PAGE_SIZE = 1000000;
 
@@ -339,6 +344,132 @@ public class IssueDao implements Dao {
 
   public void deleteAsNewCodeOnReferenceBranch(DbSession session, String issueKey) {
     mapper(session).deleteAsNewCodeOnReferenceBranch(issueKey);
+  }
+
+  /**
+   * Streams the creation date of every issue (not hotspot) of the organization's main branches created in the period; only of the
+   * main branch of the project {@code projectUuid} when it is set.
+   */
+  public void scrollCreationDatesForOrganization(DbSession session, String organizationUuid, @Nullable String projectUuid, long fromDate,
+    long toDate, ResultHandler<Long> handler) {
+    mapper(session).scrollCreationDatesForOrganization(organizationUuid, projectUuid, fromDate, toDate, handler);
+  }
+
+  /**
+   * Streams the issues (not hotspots) with a security impact of the main branches {@code mainBranchUuids} that were fixed, and
+   * closed, in [{@code fromDate}, {@code toDate}). Closed issues are deleted after the closed issues retention period.
+   * The branches are read {@value #SECURITY_BRANCHES_PER_QUERY} at a time, so that no single query covers a whole organization.
+   */
+  public void scrollFixedSecurityIssuesOfBranches(DbSession session, List<String> mainBranchUuids, long fromDate, long toDate,
+    ResultHandler<SecurityIssueDatesDto> handler) {
+    boolean[] stopped = {false};
+    ResultHandler<SecurityIssueDatesDto> stopping = context -> {
+      handler.handleResult(context);
+      stopped[0] = context.isStopped();
+    };
+    for (List<String> branches : Lists.partition(mainBranchUuids, SECURITY_BRANCHES_PER_QUERY)) {
+      mapper(session).scrollFixedSecurityIssuesOfBranches(branches, fromDate, toDate, stopping);
+      // a handler that stops ends the whole scroll, not only the query of its group of branches
+      if (stopped[0]) {
+        return;
+      }
+    }
+  }
+
+  /**
+   * The unresolved issues (not hotspots) with a security impact of the main branches {@code mainBranchUuids}, by severity of that
+   * impact. An issue is past its SLA when it was created before the cutoff of its severity in {@code slaCutoffs}, or before
+   * {@code defaultSlaCutoff} for a severity that is not in it.
+   * The branches are counted {@value #SECURITY_BRANCHES_PER_QUERY} at a time: a severity can so come back once per group of
+   * branches, and its counts are to be added up, its oldest creation date the earliest of them.
+   */
+  public List<SecurityOpenIssuesCountDto> countOpenSecurityIssuesOfBranches(DbSession session, List<String> mainBranchUuids,
+    Map<String, Long> slaCutoffs, long defaultSlaCutoff) {
+    List<SecurityOpenIssuesCountDto> counts = new ArrayList<>();
+    for (List<String> branches : Lists.partition(mainBranchUuids, SECURITY_BRANCHES_PER_QUERY)) {
+      counts.addAll(mapper(session).countOpenSecurityIssuesOfBranches(branches, slaCutoffs, defaultSlaCutoff));
+    }
+    return counts;
+  }
+
+  /**
+   * Issues (not hotspots) of the organization's main branches with one of the given resolutions, the most recently updated
+   * first; only those of one project when {@code projectUuid} is set.
+   */
+  public List<AnalyticsIssueDto> selectExceptionsForOrganization(DbSession session, String organizationUuid, Collection<String> resolutions,
+    @Nullable String projectUuid, Pagination pagination) {
+    return mapper(session).selectExceptionsForOrganization(organizationUuid, resolutions, projectUuid, pagination);
+  }
+
+  public int countExceptionsForOrganization(DbSession session, String organizationUuid, Collection<String> resolutions,
+    @Nullable String projectUuid) {
+    return mapper(session).countExceptionsForOrganization(organizationUuid, resolutions, projectUuid);
+  }
+
+  /**
+   * Accepted and false-positive issues of the organization's main branches by resolution and expiry, the expiry being the group:
+   * {@code NONE} without an expiry date, {@code EXPIRED}, {@code SOON} when it expires before {@code soon}, {@code LATER} otherwise.
+   * Only those of the main branch of the project {@code projectUuid} when it is set.
+   */
+  public List<IssueGroupCountDto> countExceptionsByExpiryForOrganization(DbSession session, String organizationUuid,
+    @Nullable String projectUuid, long now, long soon) {
+    return mapper(session).countExceptionsByExpiryForOrganization(organizationUuid, projectUuid, now, soon);
+  }
+
+  /**
+   * Security hotspots of the organization's main branches that still have to be reviewed; only those of the main branch of the
+   * project {@code projectUuid} when it is set.
+   */
+  public int countHotspotsToReviewForOrganization(DbSession session, String organizationUuid, @Nullable String projectUuid) {
+    return mapper(session).countHotspotsToReviewForOrganization(organizationUuid, projectUuid);
+  }
+
+  /**
+   * Issues (not hotspots) of a branch first raised by the analyses processed in [{@code fromDate}, {@code toDate}), the most recent
+   * first. No upper bound when {@code toDate} is null.
+   */
+  public List<AnalyticsIssueDto> selectIssuesCreatedOnBranch(DbSession session, String branchUuid, long fromDate, @Nullable Long toDate,
+    Pagination pagination) {
+    return mapper(session).selectIssuesCreatedOnBranch(branchUuid, fromDate, toDate, pagination);
+  }
+
+  public List<IssueGroupCountDto> countIssuesCreatedOnBranch(DbSession session, String branchUuid, long fromDate, @Nullable Long toDate) {
+    return mapper(session).countIssuesCreatedOnBranch(branchUuid, fromDate, toDate);
+  }
+
+  /**
+   * Issues (not hotspots) of a branch fixed or removed by an analysis dated in ({@code fromDate}, {@code toDate}], the most recent
+   * first. Closed issues are deleted after the closed issues retention period.
+   */
+  public List<AnalyticsIssueDto> selectIssuesClosedOnBranch(DbSession session, String branchUuid, long fromDate, long toDate,
+    Pagination pagination) {
+    return mapper(session).selectIssuesClosedOnBranch(branchUuid, fromDate, toDate, pagination);
+  }
+
+  public List<IssueGroupCountDto> countIssuesClosedOnBranch(DbSession session, String branchUuid, long fromDate, long toDate) {
+    return mapper(session).countIssuesClosedOnBranch(branchUuid, fromDate, toDate);
+  }
+
+  /**
+   * Issues raised by the custom rules {@code ruleUuids} on the organization's main branches, by rule (the group), type, severity and
+   * resolution; only on the main branch of the project {@code projectUuid} when it is set.
+   * The issues are read by rule, so the cost follows the custom rules' issues and not every issue of the organization.
+   */
+  public List<IssueGroupCountDto> countCustomRuleIssuesForOrganization(DbSession session, String organizationUuid,
+    @Nullable String projectUuid, Collection<String> ruleUuids) {
+    // a rule's groups are all in the same partition, so the partitions' results never overlap
+    return executeLargeInputs(ruleUuids,
+      uuids -> mapper(session).countCustomRuleIssuesForOrganization(organizationUuid, projectUuid, uuids));
+  }
+
+  /**
+   * Streams the rule, resolution, creation and close dates of the issues raised by custom rules on the organization's main branches
+   * that were created or closed in [{@code fromDate}, {@code toDate}); only on the main branch of the project {@code projectUuid}
+   * when it is set.
+   */
+  public void scrollCustomRuleIssuesForOrganization(DbSession session, String organizationUuid, @Nullable String projectUuid,
+    long fromDate, long toDate, ResultHandler<AnalyticsIssueDto> handler) {
+    mapper(session).scrollCustomRuleIssuesForOrganization(organizationUuid, projectUuid, fromDate, toDate, handler);
   }
 
   private static IssueMapper mapper(DbSession session) {
