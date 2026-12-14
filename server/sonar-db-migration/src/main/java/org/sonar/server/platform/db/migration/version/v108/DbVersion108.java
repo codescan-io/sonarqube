@@ -80,6 +80,11 @@ public class DbVersion108 implements DbVersion {
       .add(10_8_036, "Create indexes on 'cs_ip_allowlist_range' table", CreateIndexesOnIpAllowlistRangeTable.class)
       .add(10_8_037, "Add 'ip_allowlist_allows_mcp' column to 'organizations' table",
         AddIpAllowlistAllowsMcpColumnToOrganizationsTable.class)
+      .add(10_8_038, "Add 'retain_issue_history_enabled' column to 'organizations' table",
+        AddRetainIssueHistoryColumnToOrganizationsTable.class)
+      .add(10_8_039, "Create 'cs_retain_details' table", CreateRetainDetailsTable.class)
+      .add(10_8_040, "Create 'cs_issue_track_for_retain' table", CreateIssueTrackForRetainTable.class)
+      .add(10_8_041, "Create 'cs_retain_issue_comments' table", CreateRetainIssueCommentsTable.class)
     ;
   }
 

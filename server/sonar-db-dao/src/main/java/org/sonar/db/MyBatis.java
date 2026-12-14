@@ -91,6 +91,7 @@ import org.sonar.db.issue.IssueFixedMapper;
 import org.sonar.db.issue.IssueMapper;
 import org.sonar.db.issue.NewCodeReferenceIssueDto;
 import org.sonar.db.issue.PrIssueDto;
+import org.sonar.db.issue.RetainedIssueMapper;
 import org.sonar.db.measure.LargestBranchNclocDto;
 import org.sonar.db.measure.MeasureMapper;
 import org.sonar.db.measure.ProjectLocDistributionDto;
@@ -326,6 +327,7 @@ public class MyBatis {
       IssueChangeMapper.class,
       IssueMapper.class,
       IssueFixedMapper.class,
+      RetainedIssueMapper.class,
       IssuesDependencyMapper.class,
       MeasureMapper.class,
       ProjectMeasureMapper.class,
