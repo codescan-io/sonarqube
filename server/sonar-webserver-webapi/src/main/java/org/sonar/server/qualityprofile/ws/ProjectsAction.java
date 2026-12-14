@@ -23,6 +23,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.sonar.api.server.ws.Change;
 import org.sonar.api.server.ws.Request;
 import org.sonar.api.server.ws.Response;
@@ -49,6 +50,7 @@ import static org.sonarqube.ws.client.qualityprofile.QualityProfileWsParameters.
 public class ProjectsAction implements QProfileWsAction {
 
   private static final int MAX_PAGE_SIZE = 500;
+  static final String PARAM_INCLUDE_DEFAULT_ASSOCIATIONS = "includeDefaultAssociations";
 
   private final DbClient dbClient;
   private final UserSession userSession;
@@ -71,6 +73,7 @@ public class ProjectsAction implements QProfileWsAction {
       .setResponseExample(getClass().getResource("projects-example.json"));
 
     action.setChangelog(
+      new Change("24.12", "Add '" + PARAM_INCLUDE_DEFAULT_ASSOCIATIONS + "' parameter"),
       new Change("10.0", "deprecated 'more' response field has been removed"),
       new Change("8.8", "deprecated 'id' response field has been removed"),
       new Change("8.8", "deprecated 'uuid' response field has been removed"),
@@ -84,6 +87,13 @@ public class ProjectsAction implements QProfileWsAction {
       .setRequired(true)
       .setExampleValue(UUID_EXAMPLE_01);
     action.addSelectionModeParam();
+
+    action.createParam(PARAM_INCLUDE_DEFAULT_ASSOCIATIONS)
+      .setDescription("When the profile is the default one of its language, also return the projects that use it because they are not " +
+        "bound to any profile of that language. Only applies with " + Param.SELECTED + "=" + SelectionMode.SELECTED.value() + "; ignored for other profiles.")
+      .setBooleanPossibleValues()
+      .setDefaultValue(false)
+      .setSince("24.12");
 
     action.createSearchQuery("sonar", "projects");
 
@@ -102,8 +112,9 @@ public class ProjectsAction implements QProfileWsAction {
       String query = request.param(Param.TEXT_QUERY);
       int page = request.mandatoryParamAsInt(Param.PAGE);
       int pageSize = request.mandatoryParamAsInt(Param.PAGE_SIZE);
+      boolean includeDefaultAssociations = request.mandatoryParamAsBoolean(PARAM_INCLUDE_DEFAULT_ASSOCIATIONS);
 
-      List<ProjectQprofileAssociationDto> projects = loadAllProjects(profileKey, session, selected, query).stream()
+      List<ProjectQprofileAssociationDto> projects = loadAllProjects(profileKey, session, selected, query, includeDefaultAssociations).stream()
         .sorted(comparing(ProjectQprofileAssociationDto::getProjectName)
           .thenComparing(ProjectQprofileAssociationDto::getProjectUuid))
         .toList();
@@ -125,7 +136,8 @@ public class ProjectsAction implements QProfileWsAction {
     }
   }
 
-  private List<ProjectQprofileAssociationDto> loadAllProjects(String profileKey, DbSession session, String selected, String query) {
+  private List<ProjectQprofileAssociationDto> loadAllProjects(String profileKey, DbSession session, String selected, String query,
+    boolean includeDefaultAssociations) {
     QProfileDto profile = dbClient.qualityProfileDao().selectByUuid(session, profileKey);
     OrganizationDto organization = qProfileWsSupport.getOrganization(session, profile);
     if (profile == null) {
@@ -142,7 +154,17 @@ public class ProjectsAction implements QProfileWsAction {
       projects = dbClient.qualityProfileDao().selectProjectAssociations(session, organization, profile, query);
     }
 
+    if (includeDefaultAssociations && SelectionMode.SELECTED == selectionMode && isDefault(session, organization, profile)) {
+      List<ProjectQprofileAssociationDto> implicitProjects = dbClient.qualityProfileDao()
+        .selectProjectsUsingDefaultProfileImplicitly(session, organization, profile, query);
+      projects = Stream.concat(projects.stream(), implicitProjects.stream()).toList();
+    }
     return projects;
+  }
+
+  private boolean isDefault(DbSession session, OrganizationDto organization, QProfileDto profile) {
+    QProfileDto defaultProfile = dbClient.qualityProfileDao().selectDefaultProfile(session, organization, profile.getLanguage());
+    return defaultProfile != null && defaultProfile.getKee().equals(profile.getKee());
   }
 
   private static void writeProjects(Response response, List<ProjectQprofileAssociationDto> projects, Paging paging) {

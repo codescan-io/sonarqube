@@ -307,7 +307,7 @@ public class ProjectsActionIT {
 
     assertThat(definition.key()).isEqualTo("projects");
     assertThat(definition.responseExampleAsString()).isNotEmpty();
-    assertThat(definition.params()).extracting(Param::key).containsExactlyInAnyOrder("key", "p", "ps", "q", "selected");
+    assertThat(definition.params()).extracting(Param::key).containsExactlyInAnyOrder("key", "p", "ps", "q", "selected", "includeDefaultAssociations");
     Param profile = definition.param("key");
     assertThat(profile).isNotNull();
     assertThat(profile.deprecatedKey()).isNullOrEmpty();
