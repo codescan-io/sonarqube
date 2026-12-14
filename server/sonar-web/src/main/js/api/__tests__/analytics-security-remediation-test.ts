@@ -20,50 +20,89 @@
 
 import { getJSON } from '~sonar-aligned/helpers/request';
 import { getSecurityRemediation } from '../analytics';
+import { searchIssues } from '../issues';
 
 jest.mock('~sonar-aligned/helpers/request', () => ({
   ...jest.requireActual('~sonar-aligned/helpers/request'),
   getJSON: jest.fn(),
 }));
 
+jest.mock('../issues', () => ({
+  searchIssues: jest.fn(),
+}));
+
 const PERIOD = { from: '2026-10-01', interval: 'week', timeZone: 'UTC', to: '2026-10-14' };
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function issuesFacet(values: Array<{ count: number; val: string }>) {
+  return {
+    components: [],
+    effortTotal: 0,
+    facets: [{ property: 'impactSeverities', values }],
+    issues: [],
+    languages: [],
+    paging: { pageIndex: 1, pageSize: 1, total: 0 },
+    rules: [],
+    users: [],
+  };
+}
 
 beforeEach(() => {
   jest.mocked(getJSON).mockReset();
-  jest.mocked(getJSON).mockImplementation((_url, data) =>
-    Promise.resolve(
-      data?.include === 'open'
-        ? {
-            severities: [
-              { open: 0, openPastSla: 0, severity: 'BLOCKER', slaDays: 30 },
-              { oldestOpenAgeMs: 99, open: 4, openPastSla: 1, severity: 'HIGH', slaDays: 30 },
-              { oldestOpenAgeMs: 5, open: 2, openPastSla: 0, severity: 'UNKNOWN', slaDays: 365 },
-            ],
-            totals: { open: 6, openPastSla: 1 },
-          }
-        : {
-            completeFrom: '2026-09-14',
-            period: PERIOD,
-            previous: {
-              complete: true,
-              fixed: 1,
-              fixedWithinSla: 1,
-              from: '2026-09-17',
-              to: '2026-09-30',
-            },
-            retentionDays: 30,
-            severities: [
-              { fixed: 0, fixedWithinSla: 0, severity: 'BLOCKER', slaDays: 30 },
-              { fixed: 3, fixedWithinSla: 2, medianTimeToFixMs: 7, severity: 'HIGH', slaDays: 30 },
-            ],
-            timeline: [{ date: '2026-10-01', fixed: 3, fixedWithinSla: 2 }],
-            totals: { averageTimeToFixMs: 8, fixed: 3, fixedWithinSla: 2, medianTimeToFixMs: 7 },
+  jest.mocked(searchIssues).mockReset();
+  jest.mocked(getJSON).mockResolvedValue({
+    completeFrom: '2026-09-14',
+    period: PERIOD,
+    previous: {
+      complete: true,
+      fixed: 1,
+      fixedWithinSla: 1,
+      from: '2026-09-17',
+      to: '2026-09-30',
+    },
+    retentionDays: 30,
+    severities: [
+      { fixed: 0, fixedWithinSla: 0, severity: 'BLOCKER', slaDays: 30 },
+      { fixed: 3, fixedWithinSla: 2, medianTimeToFixMs: 7, severity: 'HIGH', slaDays: 30 },
+    ],
+    timeline: [{ date: '2026-10-01', fixed: 3, fixedWithinSla: 2 }],
+    totals: { averageTimeToFixMs: 8, fixed: 3, fixedWithinSla: 2, medianTimeToFixMs: 7 },
+  });
+  jest.mocked(searchIssues).mockImplementation((query: Record<string, unknown>) => {
+    if (query.s === 'CREATION_DATE') {
+      const severity = query.impactSeverities;
+      const ageMs = severity === 'HIGH' ? 99 : 5;
+      return Promise.resolve({
+        ...issuesFacet([]),
+        issues: [
+          {
+            creationDate: new Date(Date.now() - ageMs).toISOString(),
+            key: 'i1',
           },
-    ),
-  );
+        ],
+      });
+    }
+    if (query.createdBefore !== undefined) {
+      // past SLA: only HIGH is past its 30-day cutoff among known severities
+      return Promise.resolve(
+        issuesFacet([
+          { val: 'BLOCKER', count: 0 },
+          { val: 'HIGH', count: 1 },
+          { val: 'UNKNOWN', count: 0 },
+        ]),
+      );
+    }
+    return Promise.resolve(
+      issuesFacet([
+        { val: 'BLOCKER', count: 0 },
+        { val: 'HIGH', count: 4 },
+        { val: 'UNKNOWN', count: 2 },
+      ]),
+    );
+  });
 });
 
-it('merges the fixes of the period with the issues still open, severity by severity', async () => {
+it('merges period fixes with open counts from issues/search, severity by severity', async () => {
   const result = await getSecurityRemediation({ from: '2026-10-01', organization: 'org-a' });
 
   expect(result.period).toEqual(PERIOD);
@@ -75,41 +114,70 @@ it('merges the fixes of the period with the issues still open, severity by sever
     open: 6,
     openPastSla: 1,
   });
-  expect(result.severities).toEqual([
-    { fixed: 0, fixedWithinSla: 0, open: 0, openPastSla: 0, severity: 'BLOCKER', slaDays: 30 },
-    {
-      fixed: 3,
-      fixedWithinSla: 2,
-      medianTimeToFixMs: 7,
-      oldestOpenAgeMs: 99,
-      open: 4,
-      openPastSla: 1,
-      severity: 'HIGH',
-      slaDays: 30,
-    },
-    // only open issues have it: it comes last, without fixes
-    {
-      fixed: 0,
-      fixedWithinSla: 0,
-      oldestOpenAgeMs: 5,
-      open: 2,
-      openPastSla: 0,
-      severity: 'UNKNOWN',
-      slaDays: 365,
-    },
-  ]);
+  expect(result.severities).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        fixed: 0,
+        fixedWithinSla: 0,
+        open: 0,
+        openPastSla: 0,
+        severity: 'BLOCKER',
+        slaDays: 30,
+      }),
+      expect.objectContaining({
+        fixed: 3,
+        fixedWithinSla: 2,
+        medianTimeToFixMs: 7,
+        oldestOpenAgeMs: expect.any(Number),
+        open: 4,
+        openPastSla: 1,
+        severity: 'HIGH',
+        slaDays: 30,
+      }),
+      expect.objectContaining({
+        fixed: 0,
+        fixedWithinSla: 0,
+        oldestOpenAgeMs: expect.any(Number),
+        open: 2,
+        openPastSla: 0,
+        severity: 'UNKNOWN',
+        slaDays: 365,
+      }),
+    ]),
+  );
+  expect(result.severities.find((s) => s.severity === 'HIGH')?.oldestOpenAgeMs).toBeLessThan(
+    DAY_MS,
+  );
+  expect(getJSON).toHaveBeenCalledWith(
+    '/api/analytics/security_remediation',
+    expect.objectContaining({ include: 'fixes', organization: 'org-a' }),
+  );
+  expect(getJSON).not.toHaveBeenCalledWith(
+    '/api/analytics/security_remediation',
+    expect.objectContaining({ include: 'open' }),
+  );
+  expect(searchIssues).toHaveBeenCalledWith(
+    expect.objectContaining({
+      facets: 'impactSeverities',
+      impactSoftwareQualities: 'SECURITY',
+      organization: 'org-a',
+      resolved: false,
+    }),
+  );
 });
 
-it('counts the open issues once for every period, and asks for the fixes of each', async () => {
+it('loads open counts once for every period, and asks for the fixes of each', async () => {
   await getSecurityRemediation({ from: '2026-10-01', organization: 'org-b', project: 'shop' });
+  const openCallsAfterFirst = jest.mocked(searchIssues).mock.calls.length;
+
   await getSecurityRemediation({ from: '2026-09-01', organization: 'org-b', project: 'shop' });
 
-  const includes = jest.mocked(getJSON).mock.calls.map(([, data]) => data?.include);
-  expect(includes.filter((include) => include === 'open')).toHaveLength(1);
-  expect(includes.filter((include) => include === 'fixes')).toHaveLength(2);
-  expect(getJSON).toHaveBeenCalledWith('/api/analytics/security_remediation', {
-    include: 'open',
-    organization: 'org-b',
-    project: 'shop',
-  });
+  // open path is cached by org+project: no further issues/search for the second period
+  expect(jest.mocked(searchIssues).mock.calls.length).toBe(openCallsAfterFirst);
+  expect(jest.mocked(getJSON).mock.calls.filter(([, data]) => data?.include === 'fixes')).toHaveLength(
+    2,
+  );
+  expect(searchIssues).toHaveBeenCalledWith(
+    expect.objectContaining({ organization: 'org-b', projects: 'shop', resolved: false }),
+  );
 });

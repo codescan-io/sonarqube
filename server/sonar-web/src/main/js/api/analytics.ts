@@ -19,8 +19,11 @@
  */
 
 import { getJSON } from '~sonar-aligned/helpers/request';
+import { parseDate } from '../helpers/dates';
 import { postJSON } from '../helpers/request';
+import { RawIssuesResponse } from '../types/issues';
 import { TaskStatuses } from '../types/tasks';
+import { searchIssues } from './issues';
 
 /*
  * The organization-wide reads are heavy on a large organization (they walk every issue or every analysis), and several
@@ -32,14 +35,17 @@ const CACHE_TTL_MS = 60 * 1000;
 const PENDING_LIMIT_MS = 5 * 60 * 1000;
 const responseCache = new Map<string, { expires: number; promise: Promise<unknown> }>();
 
-function cachedGet<T>(url: string, data: Record<string, unknown>): Promise<T> {
-  const now = Date.now();
-  const key = `${url}?${JSON.stringify(
+function cacheKey(url: string, data: Record<string, unknown>) {
+  return `${url}?${JSON.stringify(
     Object.keys(data)
       .filter((name) => data[name] !== undefined)
       .sort()
       .map((name) => [name, data[name]]),
   )}`;
+}
+
+function cachedPromise<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const now = Date.now();
   const hit = responseCache.get(key);
   if (hit?.expires !== undefined && hit.expires > now) {
     return hit.promise as Promise<T>;
@@ -49,7 +55,7 @@ function cachedGet<T>(url: string, data: Record<string, unknown>): Promise<T> {
       responseCache.delete(entryKey);
     }
   });
-  const promise = getJSON(url, data) as Promise<T>;
+  const promise = load();
   // shared while it runs, so a slow request is not sent a second time; one that never answers is dropped in the end
   const entry = { expires: now + PENDING_LIMIT_MS, promise };
   responseCache.set(key, entry);
@@ -64,6 +70,10 @@ function cachedGet<T>(url: string, data: Record<string, unknown>): Promise<T> {
     },
   );
   return promise;
+}
+
+function cachedGet<T>(url: string, data: Record<string, unknown>): Promise<T> {
+  return cachedPromise(cacheKey(url, data), () => getJSON(url, data) as Promise<T>);
 }
 
 export type AnalyticsInterval = 'day' | 'week';
@@ -264,6 +274,21 @@ export interface SecurityRemediation {
   totals: RemediationFixes & { averageTimeToFixMs?: number; open: number; openPastSla: number };
 }
 
+/**
+ * Days to fix an open security-impact issue of each severity: same defaults as
+ * SecurityRemediationAggregator on the server. Unknown severities use {@link UNKNOWN_SEVERITY_SLA_DAYS}.
+ */
+export const SECURITY_REMEDIATION_SLA_DAYS: Readonly<Record<string, number>> = {
+  BLOCKER: 30,
+  HIGH: 30,
+  MEDIUM: 90,
+  LOW: 180,
+  INFO: 365,
+};
+
+const UNKNOWN_SEVERITY_SLA_DAYS = 365;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export async function getSecurityRemediation(data: {
   from: string;
   interval?: AnalyticsInterval;
@@ -276,17 +301,17 @@ export async function getSecurityRemediation(data: {
   const url = '/api/analytics/security_remediation';
   const { organization, project } = data;
   /*
-   * Two requests in parallel, each a part of the answer: the fixes of the period, and the issues still open. The open issues do
-   * not depend on the period and are the costly part, so they are cached apart and a change of period reuses them. Read from
-   * the cache, the open issues can be up to the cache's lifetime (a minute) older than the fixes: an issue fixed in between can
-   * show both as fixed and as still open until the cache expires.
+   * Two parts in parallel: fixes still come from security_remediation (needs close dates and TTF). Open counts come from
+   * issues/search facets instead of the costly DB open scan on that same WS — same figures, much faster cold load. Open
+   * does not depend on the period and is cached apart; a change of period reuses it. Read from the cache, open can be up
+   * to a minute older than the fixes.
    */
   const [fixes, open] = await Promise.all([
     cachedGet<Omit<SecurityRemediation, 'severities' | 'totals'> & SecurityRemediationPart>(url, {
       ...data,
       include: 'fixes',
     }),
-    cachedGet<SecurityRemediationPart>(url, { include: 'open', organization, project }),
+    getSecurityRemediationOpen({ organization, project }),
   ]);
   const openBySeverity = new Map(open.severities.map((severity) => [severity.severity, severity]));
   const fixedSeverities = new Set(fixes.severities.map(({ severity }) => severity));
@@ -314,6 +339,116 @@ interface SecurityRemediationPart {
 }
 
 const ZERO_FIXES = { fixed: 0, fixedWithinSla: 0 };
+
+function facetValues(response: RawIssuesResponse, property: string) {
+  return response.facets.find((facet) => facet.property === property)?.values ?? [];
+}
+
+/**
+ * Open security issues and how many are past their SLA, via issues/search (same shape as include=open on
+ * security_remediation). resolved=false matches resolution IS NULL on the server; main branch is the search default.
+ */
+function getSecurityRemediationOpen(data: {
+  organization: string;
+  project?: string;
+}): Promise<SecurityRemediationPart> {
+  return cachedPromise(cacheKey('/api/analytics/security_remediation.open', data), () =>
+    loadSecurityRemediationOpen(data),
+  );
+}
+
+async function loadSecurityRemediationOpen(data: {
+  organization: string;
+  project?: string;
+}): Promise<SecurityRemediationPart> {
+  const now = Date.now();
+  const scope = data.project === undefined ? {} : { projects: data.project };
+  const base = {
+    organization: data.organization,
+    ...scope,
+    // unresolved issues: same as resolution IS NULL on security_remediation's open query
+    resolved: false,
+    impactSoftwareQualities: 'SECURITY',
+    ps: 1,
+  };
+
+  // one facets call for open by severity; one per distinct SLA cutoff for past-SLA by severity
+  const slaCutoffs = new Map<number, string>();
+  Object.values(SECURITY_REMEDIATION_SLA_DAYS).forEach((days) => {
+    slaCutoffs.set(days, new Date(now - days * DAY_MS).toISOString());
+  });
+  // unknown severities use the most lenient cutoff (same as the server aggregator's defaultOpenSlaCutoff)
+  slaCutoffs.set(
+    UNKNOWN_SEVERITY_SLA_DAYS,
+    new Date(now - UNKNOWN_SEVERITY_SLA_DAYS * DAY_MS).toISOString(),
+  );
+
+  const [openResponse, ...pastResponses] = await Promise.all([
+    searchIssues({ ...base, facets: 'impactSeverities' }),
+    ...[...slaCutoffs.entries()].map(([, createdBefore]) =>
+      searchIssues({ ...base, facets: 'impactSeverities', createdBefore }),
+    ),
+  ]);
+  const openCounts = new Map(
+    facetValues(openResponse, 'impactSeverities').map(({ val, count }) => [val, count]),
+  );
+  const pastByDays = new Map(
+    [...slaCutoffs.keys()].map((days, index) => [
+      days,
+      new Map(
+        facetValues(pastResponses[index], 'impactSeverities').map(({ val, count }) => [val, count]),
+      ),
+    ]),
+  );
+
+  // severities of the SLA first (stable order), then any other severity seen among open issues
+  const severities = [
+    ...Object.keys(SECURITY_REMEDIATION_SLA_DAYS),
+    ...[...openCounts.keys()].filter((severity) => !(severity in SECURITY_REMEDIATION_SLA_DAYS)),
+  ];
+
+  const oldestAges = await Promise.all(
+    severities.map(async (severity) => {
+      if ((openCounts.get(severity) ?? 0) === 0) {
+        return [severity, undefined] as const;
+      }
+      const response = await searchIssues({
+        ...base,
+        impactSeverities: severity,
+        s: 'CREATION_DATE',
+        asc: true,
+      });
+      const created = response.issues[0]?.creationDate;
+      if (created === undefined) {
+        return [severity, undefined] as const;
+      }
+      return [severity, Math.max(0, now - parseDate(created).getTime())] as const;
+    }),
+  );
+  const oldestBySeverity = new Map(oldestAges);
+
+  let totalOpen = 0;
+  let totalPastSla = 0;
+  const rows = severities.map((severity) => {
+    const slaDays = SECURITY_REMEDIATION_SLA_DAYS[severity] ?? UNKNOWN_SEVERITY_SLA_DAYS;
+    const open = openCounts.get(severity) ?? 0;
+    const pastSla = pastByDays.get(slaDays)?.get(severity) ?? 0;
+    totalOpen += open;
+    totalPastSla += pastSla;
+    return {
+      severity,
+      slaDays,
+      open,
+      openPastSla: pastSla,
+      oldestOpenAgeMs: oldestBySeverity.get(severity),
+    };
+  });
+
+  return {
+    severities: rows,
+    totals: { open: totalOpen, openPastSla: totalPastSla },
+  };
+}
 
 export interface QualityTrendPoint {
   // acceptedIssues, bySeverity, byType and falsePositiveIssues are missing from servers older than the governance reports.
