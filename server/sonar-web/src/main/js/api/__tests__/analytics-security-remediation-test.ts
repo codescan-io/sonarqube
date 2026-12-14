@@ -160,8 +160,8 @@ it('merges period fixes with open counts from issues/search, severity by severit
     expect.objectContaining({
       facets: 'impactSeverities',
       impactSoftwareQualities: 'SECURITY',
+      issueStatuses: 'OPEN,CONFIRMED',
       organization: 'org-a',
-      resolved: false,
     }),
   );
 });
@@ -178,6 +178,10 @@ it('loads open counts once for every period, and asks for the fixes of each', as
     2,
   );
   expect(searchIssues).toHaveBeenCalledWith(
-    expect.objectContaining({ organization: 'org-b', projects: 'shop', resolved: false }),
+    expect.objectContaining({
+      issueStatuses: 'OPEN,CONFIRMED',
+      organization: 'org-b',
+      projects: 'shop',
+    }),
   );
 });
