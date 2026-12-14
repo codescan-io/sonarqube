@@ -19,6 +19,7 @@
  */
 
 import { getJSON } from '~sonar-aligned/helpers/request';
+import { format, subDays } from 'date-fns';
 import { parseDate } from '../helpers/dates';
 import { postJSON } from '../helpers/request';
 import { RawIssuesResponse } from '../types/issues';
@@ -287,7 +288,6 @@ export const SECURITY_REMEDIATION_SLA_DAYS: Readonly<Record<string, number>> = {
 };
 
 const UNKNOWN_SEVERITY_SLA_DAYS = 365;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export async function getSecurityRemediation(data: {
   from: string;
@@ -346,7 +346,8 @@ function facetValues(response: RawIssuesResponse, property: string) {
 
 /**
  * Open security issues and how many are past their SLA, via issues/search (same shape as include=open on
- * security_remediation). resolved=false matches resolution IS NULL on the server; main branch is the search default.
+ * security_remediation). Uses the same issueStatuses / yyyy-MM-dd date filters as the rest of Risk analytics so the
+ * search WS accepts them; main branch is the search default.
  */
 function getSecurityRemediationOpen(data: {
   organization: string;
@@ -361,13 +362,14 @@ async function loadSecurityRemediationOpen(data: {
   organization: string;
   project?: string;
 }): Promise<SecurityRemediationPart> {
-  const now = Date.now();
+  const now = new Date();
+  const nowMs = now.getTime();
   const scope = data.project === undefined ? {} : { projects: data.project };
   const base = {
     organization: data.organization,
     ...scope,
-    // unresolved issues: same as resolution IS NULL on security_remediation's open query
-    resolved: false,
+    // same open filter as the Security Remediation table links and the Risk age matrix
+    issueStatuses: 'OPEN,CONFIRMED',
     impactSoftwareQualities: 'SECURITY',
     ps: 1,
   };
@@ -375,13 +377,10 @@ async function loadSecurityRemediationOpen(data: {
   // one facets call for open by severity; one per distinct SLA cutoff for past-SLA by severity
   const slaCutoffs = new Map<number, string>();
   Object.values(SECURITY_REMEDIATION_SLA_DAYS).forEach((days) => {
-    slaCutoffs.set(days, new Date(now - days * DAY_MS).toISOString());
+    slaCutoffs.set(days, format(subDays(now, days), 'yyyy-MM-dd'));
   });
   // unknown severities use the most lenient cutoff (same as the server aggregator's defaultOpenSlaCutoff)
-  slaCutoffs.set(
-    UNKNOWN_SEVERITY_SLA_DAYS,
-    new Date(now - UNKNOWN_SEVERITY_SLA_DAYS * DAY_MS).toISOString(),
-  );
+  slaCutoffs.set(UNKNOWN_SEVERITY_SLA_DAYS, format(subDays(now, UNKNOWN_SEVERITY_SLA_DAYS), 'yyyy-MM-dd'));
 
   const [openResponse, ...pastResponses] = await Promise.all([
     searchIssues({ ...base, facets: 'impactSeverities' }),
@@ -416,13 +415,13 @@ async function loadSecurityRemediationOpen(data: {
         ...base,
         impactSeverities: severity,
         s: 'CREATION_DATE',
-        asc: true,
+        asc: 'true',
       });
       const created = response.issues[0]?.creationDate;
       if (created === undefined) {
         return [severity, undefined] as const;
       }
-      return [severity, Math.max(0, now - parseDate(created).getTime())] as const;
+      return [severity, Math.max(0, nowMs - parseDate(created).getTime())] as const;
     }),
   );
   const oldestBySeverity = new Map(oldestAges);
