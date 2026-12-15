@@ -35,8 +35,9 @@ export function useIsReport() {
 export enum AnalyticsTab {
   Summary = 'brief',
   Projects = 'overview',
+  Compliance = 'compliance',
   Risk = 'quality',
-  Governance = 'governance',
+  Admin = 'admin',
   Activity = 'activity',
 }
 
@@ -55,13 +56,24 @@ export enum AnalyticsSection {
 
 /** The tab each section is on. */
 export const SECTION_TABS: Record<AnalyticsSection, AnalyticsTab> = {
-  [AnalyticsSection.Compliance]: AnalyticsTab.Governance,
-  [AnalyticsSection.ScanComparison]: AnalyticsTab.Governance,
-  [AnalyticsSection.Exceptions]: AnalyticsTab.Governance,
+  [AnalyticsSection.Compliance]: AnalyticsTab.Compliance,
+  [AnalyticsSection.ScanComparison]: AnalyticsTab.Compliance,
+  [AnalyticsSection.Exceptions]: AnalyticsTab.Compliance,
   [AnalyticsSection.Findings]: AnalyticsTab.Risk,
   [AnalyticsSection.Remediation]: AnalyticsTab.Risk,
-  [AnalyticsSection.Audit]: AnalyticsTab.Governance,
-  [AnalyticsSection.CustomRules]: AnalyticsTab.Governance,
+  [AnalyticsSection.Audit]: AnalyticsTab.Admin,
+  [AnalyticsSection.CustomRules]: AnalyticsTab.Admin,
+};
+
+/** Sections of each tab that the side panel and scroll spy track, in page order. */
+export const TAB_SECTIONS: Partial<Record<AnalyticsTab, AnalyticsSection[]>> = {
+  [AnalyticsTab.Compliance]: [
+    AnalyticsSection.Compliance,
+    AnalyticsSection.ScanComparison,
+    AnalyticsSection.Exceptions,
+  ],
+  [AnalyticsTab.Risk]: [AnalyticsSection.Findings, AnalyticsSection.Remediation],
+  [AnalyticsTab.Admin]: [AnalyticsSection.Audit, AnalyticsSection.CustomRules],
 };
 
 /** The element id a section's heading or card carries, for the side panel to scroll to. */

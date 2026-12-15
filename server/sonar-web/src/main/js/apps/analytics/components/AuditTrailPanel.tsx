@@ -22,7 +22,6 @@ import {
   Button,
   ButtonVariety,
   InputSize,
-  LinkStandalone,
   Select,
   Text,
   TextSize,
@@ -39,9 +38,8 @@ import {
 } from '../../../api/analytics';
 import DateFormatter from '../../../components/intl/DateFormatter';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
-import { getComponentIssuesUrl } from '../../../helpers/urls';
 import { exportFileName, fetchAllPages } from '../csv';
-import { auditTable, auditUsersTable, userLabel } from '../governance';
+import { AUDIT_SUMMARY_ACTIONS, auditTable, auditUsersTable, userLabel } from '../governance';
 import { usePeriodEnd } from '../period';
 import { scopeParam, useProjectScope } from '../projectScope';
 import { useIsReport } from '../report';
@@ -49,20 +47,12 @@ import { periodRequest, useLoaded } from '../useLoaded';
 import ChartCard from './charts/ChartCard';
 import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
+import IssueLocationLink from './IssueLocationLink';
 import Pagination, { PAGE_SIZES } from './Pagination';
 
 const ALL_CATEGORIES = 'STATUS,SEVERITY,COMMENT,EXCEPTION_REASON';
 const CATEGORIES = ['STATUS', 'SEVERITY', 'COMMENT', 'EXCEPTION_REASON'];
 const USERS_SHOWN = 10;
-/** The per-user summary columns, as the audit names the actions. */
-const SUMMARY_COLUMNS = [
-  'accepted',
-  'false_positive',
-  'reopened',
-  'severity_changed',
-  'commented',
-  'exception_reason',
-];
 const CHANGE_COLUMNS = ['13%', '15%', '22%', '28%', '22%'];
 /** Message keys shared by the tables and their CSV export. */
 const AUDIT_ANALYSIS = 'analytics.governance.audit.analysis';
@@ -246,10 +236,18 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
   const [expanded, setExpanded] = React.useState(false);
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
   const shown = expanded || isReport ? users : users.slice(0, USERS_SHOWN);
+  // Only columns that someone used: Total then equals the sum of what is on screen.
+  const columns = AUDIT_SUMMARY_ACTIONS.filter((action) =>
+    users.some((user) => (user.actions[action] ?? 0) > 0),
+  );
   if (users.length === 0) {
     return <Text isSubdued>{translate('analytics.governance.audit.none')}</Text>;
   }
-  const widths = ['22%', '10%', ...SUMMARY_COLUMNS.map(() => `${68 / SUMMARY_COLUMNS.length}%`)];
+  const widths = [
+    '22%',
+    '10%',
+    ...columns.map(() => `${68 / Math.max(columns.length, 1)}%`),
+  ];
   return (
     <>
       {/* fixed layout, as the changes table: a long user name is cut short (whole on hover) rather than widening its
@@ -262,7 +260,7 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
           <TableRow>
             <ContentCell>{translate(AUDIT_USER)}</ContentCell>
             <NumericalCell>{translate('analytics.governance.total')}</NumericalCell>
-            {SUMMARY_COLUMNS.map((action) => (
+            {columns.map((action) => (
               <NumericalCell key={action}>
                 {translate('analytics.governance.audit.action', action.toUpperCase())}
               </NumericalCell>
@@ -285,7 +283,7 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
               )}
             </ContentCell>
             <NumericalCell>{integer(user.total)}</NumericalCell>
-            {SUMMARY_COLUMNS.map((action) => (
+            {columns.map((action) => (
               <NumericalCell key={action}>{integer(user.actions[action] ?? 0)}</NumericalCell>
             ))}
           </TableRow>
@@ -365,21 +363,7 @@ function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
               </span>
             </ContentCell>
             <ContentCell>
-              <span className="sw-flex sw-flex-col sw-min-w-0">
-                <LinkStandalone
-                  to={getComponentIssuesUrl(change.projectKey, {
-                    issues: change.issueKey,
-                    open: change.issueKey,
-                  })}
-                >
-                  {change.projectName ?? change.projectKey}
-                </LinkStandalone>
-                {change.filePath && (
-                  <span className="sw-block sw-truncate" title={change.filePath}>
-                    <Text isSubdued>{change.filePath}</Text>
-                  </span>
-                )}
-              </span>
+              <IssueLocationLink issue={change} />
             </ContentCell>
             <ContentCell>
               <span className="sw-min-w-0 sw-break-words">

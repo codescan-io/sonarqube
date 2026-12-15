@@ -33,7 +33,7 @@ import { ANALYTICS_TABS, AnalyticsTab, FULL_REPORT, ReportContext, ReportKind } 
 import ActivityDashboard from './ActivityDashboard';
 import AnalyticsDashboard from './AnalyticsDashboard';
 import ExecutiveBrief from './ExecutiveBrief';
-import GovernanceDashboard, { AdministrationReport, ComplianceReport } from './GovernanceDashboard';
+import { AdministrationReport, ComplianceReport } from './GovernanceDashboard';
 import QualityDashboard from './QualityDashboard';
 import { ScanSelection } from './ScanComparisonPanel';
 
@@ -72,10 +72,14 @@ export function tabContent(
       return <ExecutiveBrief organization={organization} period={period} />;
     case AnalyticsTab.Projects:
       return <AnalyticsDashboard organization={organization} />;
+    case AnalyticsTab.Compliance:
+      return (
+        <ComplianceReport organization={organization} period={period} scan={scan} />
+      );
     case AnalyticsTab.Risk:
       return <QualityDashboard organization={organization} period={period} />;
-    case AnalyticsTab.Governance:
-      return <GovernanceDashboard organization={organization} period={period} scan={scan} />;
+    case AnalyticsTab.Admin:
+      return <AdministrationReport organization={organization} period={period} />;
     default:
       return <ActivityDashboard organization={organization} period={period} />;
   }

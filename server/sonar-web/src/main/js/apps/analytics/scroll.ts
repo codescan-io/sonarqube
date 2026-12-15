@@ -19,6 +19,7 @@
  */
 
 import * as React from 'react';
+import { AnalyticsSection, sectionId } from './report';
 
 /** Space left between the sticky header and the top of a section scrolled to. */
 export const SECTION_GAP_PX = 16;
@@ -97,3 +98,68 @@ export function useStickyTop() {
   }, []);
   return top;
 }
+
+/**
+ * Tracks which section is under the sticky header as the page scrolls, so the side panel can mark it current.
+ * Calls onActive only when the active section changes. A short last section that never reaches the sticky line still
+ * becomes current once the page cannot scroll further.
+ */
+export function useSectionScrollSpy(
+  sections: AnalyticsSection[],
+  onActive: (section: AnalyticsSection) => void,
+) {
+  const onActiveRef = React.useRef(onActive);
+  onActiveRef.current = onActive;
+  const last = React.useRef<AnalyticsSection>();
+
+  React.useEffect(() => {
+    if (sections.length === 0) {
+      return undefined;
+    }
+    let frame: number | undefined;
+    const update = () => {
+      frame = undefined;
+      const offset = sectionScrollOffset() + SCROLL_SPY_SLACK_PX;
+      let active = sections[0];
+      for (const section of sections) {
+        const target = document.getElementById(sectionId(section));
+        if (target !== null && target.getBoundingClientRect().top <= offset) {
+          active = section;
+        }
+      }
+      // short final sections often cannot reach the sticky line; at the bottom they are still what is on screen
+      if (atPageBottom()) {
+        active = sections[sections.length - 1];
+      }
+      if (active !== last.current) {
+        last.current = active;
+        onActiveRef.current(active);
+      }
+    };
+    const schedule = () => {
+      if (frame === undefined) {
+        frame = requestAnimationFrame(update);
+      }
+    };
+    update();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [sections]);
+}
+
+/** How far below the sticky offset a section's top may sit and still count as the current one. */
+const SCROLL_SPY_SLACK_PX = 8;
+
+function atPageBottom() {
+  const root = document.documentElement;
+  return window.innerHeight + window.scrollY >= root.scrollHeight - SCROLL_SPY_BOTTOM_PX;
+}
+
+const SCROLL_SPY_BOTTOM_PX = 8;

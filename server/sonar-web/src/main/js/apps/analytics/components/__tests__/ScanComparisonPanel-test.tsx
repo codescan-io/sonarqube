@@ -117,7 +117,7 @@ it('pages through thousands of new findings on the server', async () => {
   renderPanel();
 
   expect(
-    await screen.findByText('force-app/main/default/classes/very/long/path/to/Class1.cls:1'),
+    await screen.findByText('force-app/main/default/classes/very/long/path/to/Class1.cls:L1'),
   ).toBeInTheDocument();
   expect(getScanComparisonIssues).toHaveBeenLastCalledWith(
     expect.objectContaining({ list: ScanList.New, p: 1, ps: 5, baseAnalysis: 'A1' }),
@@ -129,7 +129,7 @@ it('pages through thousands of new findings on the server', async () => {
 
   await user.click(screen.getByRole('button', { name: 'analytics.pagination.page.2' }));
 
-  expect(await screen.findByText(/Class6\.cls:6$/)).toBeInTheDocument();
+  expect(await screen.findByText(/Class6\.cls:L6$/)).toBeInTheDocument();
   expect(getScanComparisonIssues).toHaveBeenLastCalledWith(
     expect.objectContaining({ list: ScanList.New, p: 2, ps: 5 }),
   );
@@ -138,7 +138,7 @@ it('pages through thousands of new findings on the server', async () => {
 it('switches lists from the tabs and the tiles', async () => {
   const user = userEvent.setup();
   renderPanel();
-  await screen.findByText(/Class1\.cls:1$/);
+  await screen.findByText(/Class1\.cls:L1$/);
 
   await user.click(
     screen.getByRole('radio', {
