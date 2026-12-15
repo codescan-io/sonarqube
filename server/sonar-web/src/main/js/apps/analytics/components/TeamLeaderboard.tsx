@@ -173,7 +173,7 @@ function TeamRow({
       </ContentCell>
       <ContentCell>
         {team.passRate === undefined ? (
-          '-'
+          <span className="sw-flex sw-justify-center sw-w-full">-</span>
         ) : (
           <span className="sw-flex sw-items-center sw-gap-2 sw-w-full">
             <InlineBar
@@ -186,16 +186,7 @@ function TeamRow({
         )}
       </ContentCell>
       <NumericalCell>{integer(team.openIssues)}</NumericalCell>
-      <NumericalCell>
-        <span className="sw-flex sw-flex-col">
-          {integer(team.vulnerabilities)}
-          {team.atRisk > 0 && (
-            <small className="sw-typo-sm" style={{ color: STATUS_COLORS.danger }}>
-              {translateWithParameters('analytics.teams.at_risk', team.atRisk)}
-            </small>
-          )}
-        </span>
-      </NumericalCell>
+      <NumericalCell>{integer(team.vulnerabilities)}</NumericalCell>
       <NumericalCell>{formatHours(team.remediationMinutes)}</NumericalCell>
     </TableRow>
   );

@@ -101,16 +101,18 @@ it('renders every tab over the report period, in report mode', () => {
   expect(screen.getByText('brief 90 report')).toBeInTheDocument();
   // projects show as they are now
   expect(screen.getByText('overview now report')).toBeInTheDocument();
+  expect(screen.getByText('compliance 90 report')).toBeInTheDocument();
   expect(screen.getByText('quality 90 report')).toBeInTheDocument();
-  expect(screen.getByText('governance 90 report')).toBeInTheDocument();
+  expect(screen.getByText('admin 90 report')).toBeInTheDocument();
   expect(screen.getByText('activity 90 report')).toBeInTheDocument();
   expect(
     screen.getAllByRole('region').map((section) => section.getAttribute('aria-label')),
   ).toEqual([
     'analytics.tab.brief',
     'analytics.tab.overview',
+    'analytics.tab.compliance',
     'analytics.tab.quality',
-    'analytics.tab.governance',
+    'analytics.tab.admin',
     'analytics.tab.activity',
   ]);
 });
@@ -189,8 +191,9 @@ it('downloads the PDF once every tab has loaded, then goes back', async () => {
   expect(report.sections.map((section) => section.getAttribute('data-report-section'))).toEqual([
     'brief',
     'overview',
+    'compliance',
     'quality',
-    'governance',
+    'admin',
     'activity',
   ]);
   expect(report.pageLabel(2, 9)).toBe('analytics.report.page.2.9');

@@ -55,16 +55,29 @@ jest.mock('../ExecutiveBrief', () => {
   return { __esModule: true, default: ExecutiveBrief };
 });
 jest.mock('../GovernanceDashboard', () => {
-  function GovernanceDashboard() {
+  function ComplianceReport() {
     return (
       <div>
-        governance dashboard{' '}
+        compliance dashboard{' '}
         <span>scope: {jest.requireActual('../../projectScope').useProjectScope() ?? 'all'}</span>
       </div>
     );
   }
+  function AdministrationReport() {
+    return <div>admin dashboard</div>;
+  }
 
-  return { __esModule: true, default: GovernanceDashboard };
+  return {
+    __esModule: true,
+    default: () => (
+      <>
+        <ComplianceReport />
+        <AdministrationReport />
+      </>
+    ),
+    ComplianceReport,
+    AdministrationReport,
+  };
 });
 jest.mock('../AnalyticsReport', () => {
   function AnalyticsReport() {
@@ -154,7 +167,7 @@ it('starts again from every project when going to another tab or section', async
 
   await user.click(screen.getByRole('link', { name: 'analytics.nav.item.policy' }));
 
-  expect(await screen.findByText('governance dashboard')).toBeInTheDocument();
+  expect(await screen.findByText('compliance dashboard')).toBeInTheDocument();
   expect(screen.getByText('scope: all')).toBeInTheDocument();
 });
 

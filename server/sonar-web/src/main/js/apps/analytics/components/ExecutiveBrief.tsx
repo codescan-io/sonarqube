@@ -578,11 +578,11 @@ function HeadlineCards({
 }: Readonly<{ data: BriefData; onOpen?: (tab: AnalyticsTab) => void }>) {
   return (
     <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 lg:sw-grid-cols-5 sw-gap-4 sw-mb-6">
-      <ComplianceTile data={data} onClick={opener(onOpen, AnalyticsTab.Governance)} />
+      <ComplianceTile data={data} onClick={opener(onOpen, AnalyticsTab.Compliance)} />
       <FindingsTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
       <BlockersTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
-      <ExceptionsTile data={data} onClick={opener(onOpen, AnalyticsTab.Governance)} />
-      <ReviewTile data={data} onClick={opener(onOpen, AnalyticsTab.Governance)} />
+      <ExceptionsTile data={data} onClick={opener(onOpen, AnalyticsTab.Compliance)} />
+      <ReviewTile data={data} onClick={opener(onOpen, AnalyticsTab.Compliance)} />
     </div>
   );
 }
@@ -728,7 +728,7 @@ function Kpis({
       <MttrTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
       <SlaComplianceTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
       <BacklogTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
-      <NetChangeTile data={data} onClick={opener(onOpen, AnalyticsTab.Governance)} />
+      <NetChangeTile data={data} onClick={opener(onOpen, AnalyticsTab.Compliance)} />
     </div>
   );
 }

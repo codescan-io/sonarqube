@@ -62,6 +62,7 @@ import {
   FULL_REPORT,
   ReportKind,
   SECTION_TABS,
+  TAB_SECTIONS,
   hasPeriod,
   sectionId,
 } from '../report';
@@ -70,6 +71,7 @@ import {
   SECTION_GAP_PX,
   scrollBelowHeader,
   sectionScrollOffset,
+  useSectionScrollSpy,
   useStickyTop,
 } from '../scroll';
 import useAnalyticsEnabled from '../useAnalyticsEnabled';
@@ -77,7 +79,7 @@ import { canViewAnalytics } from '../utils';
 import AnalyticsReport, { tabContent } from './AnalyticsReport';
 import AnalyticsSidebar from './AnalyticsSidebar';
 import ExecutiveBrief from './ExecutiveBrief';
-import GovernanceDashboard from './GovernanceDashboard';
+import { AdministrationReport, ComplianceReport } from './GovernanceDashboard';
 import PeriodRangePicker from './PeriodRangePicker';
 import ProjectScopePicker from './ProjectScopePicker';
 import { NO_SCAN_SELECTION, ScanSelection } from './ScanComparisonPanel';
@@ -163,13 +165,17 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
 const PERIOD_PARAM = 'period';
 /** The period option that opens the calendar. */
 const CUSTOM = 'custom';
-// Links made before the governance reports joined the dashboard keep working.
-const LEGACY_TABS: Record<string, AnalyticsTab> = { reports: AnalyticsTab.Governance };
+// Links made before Compliance and Admin were split from Governance keep working.
+const LEGACY_TABS: Record<string, AnalyticsTab> = {
+  reports: AnalyticsTab.Compliance,
+  governance: AnalyticsTab.Compliance,
+};
 
 /** What each tab says about its period, next to the period picker. */
 const PERIOD_HINTS: Partial<Record<AnalyticsTab, string>> = {
+  [AnalyticsTab.Compliance]: 'analytics.quality.main_branch_hint',
   [AnalyticsTab.Risk]: 'analytics.quality.main_branch_hint',
-  [AnalyticsTab.Governance]: 'analytics.quality.main_branch_hint',
+  [AnalyticsTab.Admin]: 'analytics.quality.main_branch_hint',
   [AnalyticsTab.Activity]: 'analytics.activity.compared_hint',
 };
 
@@ -249,6 +255,25 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
   };
   const changeTab = (value: AnalyticsTab) => navigate(value);
   useScrollToSection(section, scrollRequest);
+  // As the page scrolls, keep the side panel on the subsection under the sticky header.
+  const pageSections = React.useMemo(() => TAB_SECTIONS[tab] ?? [], [tab]);
+  const syncSectionFromScroll = React.useCallback(
+    (next: AnalyticsSection) => {
+      setSearchParams(
+        (params) => {
+          if (params.get(SECTION_PARAM) === next) {
+            return params;
+          }
+          const updated = new URLSearchParams(params);
+          updated.set(SECTION_PARAM, next);
+          return updated;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  useSectionScrollSpy(pageSections, syncSectionFromScroll);
   const changePeriod = (value: AnalyticsPeriod) =>
     setSearchParams(
       (params) => {
@@ -482,7 +507,7 @@ function ScopeBar({
   );
 }
 
-/** What a tab shows: the summary and governance tabs are wired to the page; every other tab renders on its own. */
+/** What a tab shows: Summary, Compliance and Admin are wired here; every other tab renders on its own. */
 function TabContent({
   onOpen,
   onScanChange,
@@ -501,9 +526,9 @@ function TabContent({
   if (tab === AnalyticsTab.Summary) {
     return <ExecutiveBrief onOpen={onOpen} organization={organization} period={period} />;
   }
-  if (tab === AnalyticsTab.Governance) {
+  if (tab === AnalyticsTab.Compliance) {
     return (
-      <GovernanceDashboard
+      <ComplianceReport
         onScanChange={onScanChange}
         organization={organization}
         period={period}
@@ -511,7 +536,10 @@ function TabContent({
       />
     );
   }
-  return <>{tabContent(tab, organization, period)}</>;
+  if (tab === AnalyticsTab.Admin) {
+    return <AdministrationReport organization={organization} period={period} />;
+  }
+  return <>{tabContent(tab, organization, period, scan)}</>;
 }
 
 export default withOrganizationContext(AnalyticsApp);

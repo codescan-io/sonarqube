@@ -83,7 +83,7 @@ const ItemBaseStyle = (props: ThemedProps) => css`
   transition-property: border-left, background-color, color;
 
   &:hover,
-  &:focus,
+  &:focus-visible,
   &.active {
     background-color: ${themeColor('subnavigationHover')(props)};
   }

@@ -197,18 +197,23 @@ export function auditTable(changes: AuditChange[]): CsvTable {
   };
 }
 
-/** Lower-case audit action keys, as the per-user summary counts them. */
+/**
+ * Lower-case audit action keys, as the per-user summary counts them. Includes every action that contributes to
+ * Total so the columns can sum to it.
+ */
 export const AUDIT_SUMMARY_ACTIONS = [
   'accepted',
   'false_positive',
   'reopened',
+  'fixed',
+  'removed',
   'safe',
   'acknowledged',
-  'fixed',
   'severity_changed',
   'status_changed',
   'commented',
   'exception_reason',
+  'other',
 ];
 
 export function auditUsersTable(users: AuditUserActivity[], analysisLabel: string): CsvTable {

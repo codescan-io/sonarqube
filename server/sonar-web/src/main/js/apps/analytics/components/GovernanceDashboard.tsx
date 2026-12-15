@@ -156,7 +156,7 @@ export function AdministrationReport({
 }: Readonly<{ organization: string; period: number }>) {
   return (
     <>
-      <h3 className="sw-heading-md sw-mt-8 sw-mb-4" id={sectionId(AnalyticsSection.Audit)}>
+      <h3 className="sw-heading-md sw-mb-4" id={sectionId(AnalyticsSection.Audit)}>
         {translate('analytics.governance.audit.heading')}
       </h3>
       <AuditTrailPanel organization={organization} period={period} />

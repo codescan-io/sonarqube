@@ -30,7 +30,6 @@ import {
   IconProject,
   IconWarning,
   InputSize,
-  LinkStandalone,
   Select,
   SelectAsync,
   Text,
@@ -66,7 +65,6 @@ import { getProjectActivity } from '../../../api/projectActivity';
 import DateFormatter from '../../../components/intl/DateFormatter';
 import { parseDate } from '../../../helpers/dates';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
-import { getComponentIssuesUrl } from '../../../helpers/urls';
 import { Analysis } from '../../../types/project-activity';
 import { CsvTable, exportFileName, fetchAllPages } from '../csv';
 import { countOf, scanChangesTable, scanIssuesTable, userLabel } from '../governance';
@@ -78,6 +76,7 @@ import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, STATUS_COLORS } from './charts/colors';
 import CompactToggle from './CompactToggle';
 import ExportCsvButton from './ExportCsvButton';
+import IssueLocationLink from './IssueLocationLink';
 import Pagination, { PAGE_SIZES } from './Pagination';
 import StatTile from './StatTile';
 
@@ -893,27 +892,6 @@ function MeasuresTable({ comparison }: Readonly<{ comparison: ScanComparison }>)
   );
 }
 
-function IssueLink({
-  issue,
-}: Readonly<{
-  issue: Pick<AnalyticsIssue, 'filePath' | 'issueKey' | 'line'> & { projectKey?: string };
-}>) {
-  const where = `${issue.filePath ?? issue.issueKey}${issue.line ? `:${issue.line}` : ''}`;
-  return issue.projectKey ? (
-    <LinkStandalone
-      className="sw-truncate"
-      title={where}
-      to={getComponentIssuesUrl(issue.projectKey, { issues: issue.issueKey, open: issue.issueKey })}
-    >
-      {where}
-    </LinkStandalone>
-  ) : (
-    <span className="sw-truncate" title={where}>
-      {where}
-    </span>
-  );
-}
-
 function RuleCell({ name, rule }: Readonly<{ name?: string; rule: string }>) {
   return (
     <span className="sw-flex sw-flex-col sw-min-w-0">
@@ -1164,7 +1142,7 @@ function IssueTable({ issues }: Readonly<{ issues: AnalyticsIssue[] }>) {
       {issues.map((issue) => (
         <TableRow key={issue.issueKey}>
           <ContentCell>
-            <IssueLink issue={issue} />
+            <IssueLocationLink issue={issue} />
           </ContentCell>
           <ContentCell>
             <RuleCell name={issue.ruleName} rule={issue.rule} />
@@ -1215,7 +1193,7 @@ function ChangeTable({
       {changes.map((change) => (
         <TableRow key={`${change.issueKey}-${change.date}`}>
           <ContentCell>
-            <IssueLink issue={{ ...change, projectKey }} />
+            <IssueLocationLink issue={{ ...change, projectKey }} />
           </ContentCell>
           <ContentCell>
             <RuleCell name={change.ruleName} rule={change.rule} />

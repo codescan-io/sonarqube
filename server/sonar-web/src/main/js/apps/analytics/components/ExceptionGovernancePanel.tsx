@@ -24,7 +24,6 @@ import {
   IconError,
   IconSecurityFinding,
   IconWarning,
-  LinkStandalone,
   Text,
   TextSize,
 } from '@sonarsource/echoes-react';
@@ -35,7 +34,6 @@ import { MetricType } from '~sonar-aligned/types/metrics';
 import { GovernedException, getExceptions } from '../../../api/analytics';
 import DateFormatter from '../../../components/intl/DateFormatter';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
-import { getComponentIssuesUrl } from '../../../helpers/urls';
 import { exportFileName, fetchAllPages } from '../csv';
 import { exceptionsTable, userLabel } from '../governance';
 import { scopeParam, useProjectScope } from '../projectScope';
@@ -45,6 +43,7 @@ import { MAGNITUDE_COLOR, STATUS_COLORS } from './charts/colors';
 import CompactToggle from './CompactToggle';
 import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
+import IssueLocationLink from './IssueLocationLink';
 import Pagination, { PAGE_SIZES } from './Pagination';
 import StatTile from './StatTile';
 
@@ -226,21 +225,7 @@ function ExceptionsTable({ exceptions }: Readonly<{ exceptions: GovernedExceptio
       {exceptions.map((exception) => (
         <TableRow key={exception.issueKey}>
           <ContentCell>
-            <span className="sw-flex sw-flex-col sw-min-w-0">
-              <LinkStandalone
-                to={getComponentIssuesUrl(exception.projectKey, {
-                  issues: exception.issueKey,
-                  open: exception.issueKey,
-                })}
-              >
-                {exception.projectName ?? exception.projectKey}
-              </LinkStandalone>
-              {exception.filePath && (
-                <span className="sw-truncate" title={exception.filePath}>
-                  <Text isSubdued>{exception.filePath}</Text>
-                </span>
-              )}
-            </span>
+            <IssueLocationLink issue={exception} />
           </ContentCell>
           <ContentCell>
             <span className="sw-flex sw-flex-col">

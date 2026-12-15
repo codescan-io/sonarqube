@@ -56,8 +56,9 @@ export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'sonarqube.analytics.sidebar.collap
 const TAB_ICONS: Record<AnalyticsTab, typeof IconOverview> = {
   [AnalyticsTab.Summary]: IconOverview,
   [AnalyticsTab.Projects]: IconProject,
+  [AnalyticsTab.Compliance]: IconCheckCircle,
   [AnalyticsTab.Risk]: IconSecurityFinding,
-  [AnalyticsTab.Governance]: IconCheckCircle,
+  [AnalyticsTab.Admin]: IconGear,
   [AnalyticsTab.Activity]: IconRocket,
 };
 
@@ -89,9 +90,9 @@ const NAV_GROUPS: NavGroup[] = [
   {
     icon: IconCheckCircle,
     items: [
-      { key: 'policy', section: AnalyticsSection.Compliance, tab: AnalyticsTab.Governance },
-      { key: 'scan', section: AnalyticsSection.ScanComparison, tab: AnalyticsTab.Governance },
-      { key: 'exceptions', section: AnalyticsSection.Exceptions, tab: AnalyticsTab.Governance },
+      { key: 'policy', section: AnalyticsSection.Compliance, tab: AnalyticsTab.Compliance },
+      { key: 'scan', section: AnalyticsSection.ScanComparison, tab: AnalyticsTab.Compliance },
+      { key: 'exceptions', section: AnalyticsSection.Exceptions, tab: AnalyticsTab.Compliance },
     ],
     key: ReportGroup.Compliance,
     report: ReportGroup.Compliance,
@@ -108,8 +109,8 @@ const NAV_GROUPS: NavGroup[] = [
   {
     icon: IconGear,
     items: [
-      { key: 'audit', section: AnalyticsSection.Audit, tab: AnalyticsTab.Governance },
-      { key: 'rules', section: AnalyticsSection.CustomRules, tab: AnalyticsTab.Governance },
+      { key: 'audit', section: AnalyticsSection.Audit, tab: AnalyticsTab.Admin },
+      { key: 'rules', section: AnalyticsSection.CustomRules, tab: AnalyticsTab.Admin },
       { key: 'activity', tab: AnalyticsTab.Activity },
     ],
     key: ReportGroup.Admin,
@@ -157,6 +158,7 @@ export default function AnalyticsSidebar({
   );
 
   const current = currentEntry(tab, section);
+  useClearStaleSidebarFocus(current);
   const stickyTop = useStickyTop();
 
   // sits inside the panel: atop the icons when minimized, beside the first heading when open
@@ -220,6 +222,23 @@ function currentEntry(tab: AnalyticsTab, section: AnalyticsSection | undefined) 
       (item) => item.tab === tab && section !== undefined && item.section === section,
     ) ?? TAB_ENTRIES.get(tab)
   );
+}
+
+/** Drops click-focus on a previous sidebar entry once scroll has moved the current section elsewhere. */
+function useClearStaleSidebarFocus(current: NavItem | undefined) {
+  React.useEffect(() => {
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement)) {
+      return;
+    }
+    if (focused.getAttribute('data-testid') !== 'js-subnavigation-item') {
+      return;
+    }
+    // the current entry may keep focus; any other sidebar item should not look selected
+    if (current === undefined || focused.getAttribute('aria-current') !== 'true') {
+      focused.blur();
+    }
+  }, [current]);
 }
 
 /** The minimized panel: one icon button per tab. */

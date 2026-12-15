@@ -36,7 +36,7 @@ it('groups the pages by audience and opens a section on its tab', async () => {
 
   await user.click(screen.getByText('analytics.nav.item.scan'));
   expect(onNavigate).toHaveBeenLastCalledWith(
-    AnalyticsTab.Governance,
+    AnalyticsTab.Compliance,
     AnalyticsSection.ScanComparison,
   );
 
@@ -49,7 +49,7 @@ it('marks the entry of the open section as current', () => {
     <AnalyticsSidebar
       onNavigate={jest.fn()}
       section={AnalyticsSection.Audit}
-      tab={AnalyticsTab.Governance}
+      tab={AnalyticsTab.Admin}
     />,
   );
 

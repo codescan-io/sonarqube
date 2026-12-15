@@ -46,7 +46,9 @@ interface Props {
   variant?: 'donut' | 'pie';
 }
 
-const SIZE = 196;
+const DONUT_SIZE = 196;
+/** Pie charts sit in narrow cards; a smaller chart leaves room for a full-width legend under it. */
+const PIE_SIZE = 128;
 const THICKNESS = 30;
 const HOVER_GROWTH = 4;
 
@@ -57,13 +59,14 @@ const HOVER_GROWTH = 4;
 export default function Donut(props: Readonly<Props>) {
   const { centerLabel, centerValue, items, onSelect, selectedKey, variant = 'donut' } = props;
   const isPie = variant === 'pie';
+  const size = isPie ? PIE_SIZE : DONUT_SIZE;
   const theme = useTheme();
   // slices are parted by thin lines in the card's colour, the way the ring's segments are parted by gaps
   const separator = themeColor('backgroundSecondary')({ theme });
   const [hovered, setHovered] = React.useState<string>();
 
   const total = items.reduce((sum, item) => sum + item.value, 0);
-  const radius = SIZE / 2 - HOVER_GROWTH;
+  const radius = size / 2 - HOVER_GROWTH;
   const arcs = pie<DonutItem>()
     .sort(null)
     .value((item) => item.value)
@@ -80,10 +83,19 @@ export default function Donut(props: Readonly<Props>) {
   );
 
   return (
-    <div className="sw-flex sw-items-center sw-gap-6">
-      <div className="sw-relative sw-shrink-0" style={{ height: SIZE, width: SIZE }}>
-        <svg aria-hidden height={SIZE} width={SIZE}>
-          <g transform={`translate(${SIZE / 2}, ${SIZE / 2})`}>
+    <div
+      className={
+        isPie
+          ? 'sw-flex sw-flex-col sw-items-stretch sw-gap-4'
+          : 'sw-flex sw-items-center sw-gap-6'
+      }
+    >
+      <div
+        className={classNames('sw-relative sw-shrink-0', { 'sw-self-center': isPie })}
+        style={{ height: size, width: size }}
+      >
+        <svg aria-hidden height={size} width={size}>
+          <g transform={`translate(${size / 2}, ${size / 2})`}>
             {total === 0 &&
               (isPie ? (
                 <circle r={radius} style={{ fill: TRACK_COLOR }} />
@@ -117,8 +129,8 @@ export default function Donut(props: Readonly<Props>) {
         )}
       </div>
 
-      <ul className="sw-flex sw-flex-col sw-gap-1 sw-flex-1 sw-min-w-0">
-        {isPie && <li className="sw-flex sw-flex-col sw-px-2 sw-mb-2">{headline}</li>}
+      <ul className="sw-flex sw-flex-col sw-gap-1 sw-min-w-0">
+        {isPie && <li className="sw-flex sw-flex-col sw-px-2 sw-mb-1">{headline}</li>}
         {items.map((item) => (
           <LegendItem
             item={item}
@@ -205,9 +217,13 @@ function LegendItem({
           className="sw-inline-block sw-w-3 sw-h-3 sw-rounded-pill sw-shrink-0"
           style={{ backgroundColor: color }}
         />
-        <Text className="sw-flex-1 sw-truncate">{label}</Text>
-        <Text className="sw-typo-semibold">{formatMeasure(value, MetricType.Integer)}</Text>
-        <Text isSubdued>{shareOf(value, total)}%</Text>
+        <Text className="sw-flex-1 sw-min-w-0">{label}</Text>
+        <Text className="sw-typo-semibold sw-shrink-0">
+          {formatMeasure(value, MetricType.Integer)}
+        </Text>
+        <Text className="sw-shrink-0" isSubdued>
+          {shareOf(value, total)}%
+        </Text>
       </LegendRow>
     </li>
   );
