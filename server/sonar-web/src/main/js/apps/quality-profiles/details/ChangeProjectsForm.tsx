@@ -155,7 +155,6 @@ export default class ChangeProjectsForm extends React.PureComponent<Props, State
               labelAll={translate('quality_gates.projects.all')}
               labelSelected={translate('quality_gates.projects.with')}
               labelUnselected={translate('quality_gates.projects.without')}
-              noResultsLabel={translate('no_results')}
               needToReload={
                 this.state.needToReload &&
                 this.state.lastSearchParams &&
