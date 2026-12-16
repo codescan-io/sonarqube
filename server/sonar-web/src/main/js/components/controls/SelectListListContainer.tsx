@@ -20,7 +20,7 @@
 
 import styled from '@emotion/styled';
 import * as React from 'react';
-import { Checkbox, ListItem, UnorderedList, themeBorder } from '~design-system';
+import { Checkbox, ListItem, Note, UnorderedList, themeBorder } from '~design-system';
 import { translate } from '../../helpers/l10n';
 import { SelectListFilter } from './SelectList';
 import "./SelectListContainer.css";
@@ -31,6 +31,7 @@ interface Props {
   disabledElements: string[];
   elements: string[];
   filter: SelectListFilter;
+  noResultsLabel?: string;
   onSelect: (element: string) => Promise<void>;
   onUnselect: (element: string) => Promise<void>;
   readOnly?: boolean;
@@ -99,27 +100,32 @@ export default class SelectListListContainer extends React.PureComponent<Props, 
   }
 
   render() {
-    const { allowBulkSelection, elements, filter } = this.props;
+    const { allowBulkSelection, elements, filter, noResultsLabel } = this.props;
+    const isEmpty = elements.length === 0 && noResultsLabel !== undefined;
 
     return (
       <ListContainer className="sw-mt-2 sw-p-3 sw-rounded-1 list-container-height it__select-list-list-container">
-        <UnorderedList className="-sw-mt-3">
-          {allowBulkSelection &&
-            elements.length > 0 &&
-            filter === SelectListFilter.All &&
-            this.renderBulkSelector()}
-          {elements.map((element) => (
-            <SelectListListElement
-              disabled={this.isDisabled(element)}
-              element={element}
-              key={element}
-              onSelect={this.props.onSelect}
-              onUnselect={this.props.onUnselect}
-              renderElement={this.props.renderElement}
-              selected={this.isSelected(element)}
-            />
-          ))}
-        </UnorderedList>
+        {isEmpty ? (
+          <Note role="alert">{noResultsLabel}</Note>
+        ) : (
+          <UnorderedList className="-sw-mt-3">
+            {allowBulkSelection &&
+              elements.length > 0 &&
+              filter === SelectListFilter.All &&
+              this.renderBulkSelector()}
+            {elements.map((element) => (
+              <SelectListListElement
+                disabled={this.isDisabled(element)}
+                element={element}
+                key={element}
+                onSelect={this.props.onSelect}
+                onUnselect={this.props.onUnselect}
+                renderElement={this.props.renderElement}
+                selected={this.isSelected(element)}
+              />
+            ))}
+          </UnorderedList>
+        )}
       </ListContainer>
     );
   }

@@ -40,6 +40,7 @@ type Props = {
   labelSelected?: string;
   labelUnselected?: string;
   needToReload?: boolean;
+  noResultsLabel?: string;
   onSelect: (element: string) => Promise<void>;
   onUnselect: (element: string) => Promise<void>;
   pageSize?: number;
@@ -154,6 +155,8 @@ export default class SelectList extends React.PureComponent<Props, State> {
     const { filter } = this.state.lastSearchParams;
 
     const disabled = this.state.lastSearchParams.query !== '';
+    const searching = this.props.loading ?? this.state.loading;
+    const noResultsLabel = searching ? undefined : this.props.noResultsLabel;
 
     return (
       <PageContentFontWrapper className="it__select-list">
@@ -172,7 +175,7 @@ export default class SelectList extends React.PureComponent<Props, State> {
           </span>
           <InputSearch
             autoFocus={autoFocusSearch}
-            loading={this.props.loading ?? this.state.loading}
+            loading={searching}
             onChange={this.handleQueryChange}
             placeholder={translate('search_verb')}
             value={this.state.lastSearchParams.query}
@@ -183,6 +186,7 @@ export default class SelectList extends React.PureComponent<Props, State> {
           disabledElements={this.props.disabledElements || []}
           elements={this.props.elements}
           filter={this.getFilter()}
+          noResultsLabel={noResultsLabel}
           onSelect={this.props.onSelect}
           onUnselect={this.props.onUnselect}
           readOnly={this.props.readOnly}

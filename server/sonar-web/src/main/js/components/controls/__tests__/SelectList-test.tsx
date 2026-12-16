@@ -33,6 +33,41 @@ it('should render with extra', () => {
   expect(byText('with extra').getAll()).toHaveLength(3);
 });
 
+it('should tell the user when a search matches nothing', () => {
+  renderSelectList({ elements: [], noResultsLabel: 'no_results', selectedElements: [] });
+
+  expect(ui.noResults.get()).toBeInTheDocument();
+});
+
+it('should not claim there are no results while a search is still running', () => {
+  renderSelectList({
+    elements: [],
+    loading: true,
+    noResultsLabel: 'no_results',
+    selectedElements: [],
+  });
+
+  expect(ui.noResults.query()).not.toBeInTheDocument();
+});
+
+it('should show the message once a promise-based search comes back empty', async () => {
+  renderSelectList({
+    elements: [],
+    loading: undefined,
+    noResultsLabel: 'no_results',
+    onSearch: jest.fn().mockResolvedValue({}),
+    selectedElements: [],
+  });
+
+  expect(await ui.noResults.find()).toBeInTheDocument();
+});
+
+it('should stay silent on an empty list when no label is given', () => {
+  renderSelectList({ elements: [], selectedElements: [] });
+
+  expect(ui.noResults.query()).not.toBeInTheDocument();
+});
+
 it('should cancel filter selection when search is active', async () => {
   const user = userEvent.setup();
 
@@ -143,6 +178,8 @@ const ui = {
     byRole('radio', { name: filter === SelectListFilter.Unselected ? 'unselected' : filter }),
 
   searchInput: byRole('searchbox', { name: 'search_verb' }),
+
+  noResults: byText('no_results'),
 
   footerLoadMore: byRole('button', { name: 'show_more' }),
   footerReload: byRole('button', { name: 'reload' }),
