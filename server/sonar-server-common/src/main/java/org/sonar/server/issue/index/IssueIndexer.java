@@ -26,13 +26,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import javax.annotation.Nullable;
 import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.search.builder.SearchSourceBuilder;
@@ -471,9 +471,12 @@ public class IssueIndexer implements EventIndexer, AnalysisIndexer, NeedAuthoriz
           } while (issues.hasNext());
         } else {
           // branch does not exist or has no issues. In both cases,
-          // all the documents related to this branch are deleted.
-          Optional<BranchDto> branch = dbClient.branchDao().selectByUuid(dbSession, branchUuid);
-          branch.ifPresent(b -> addBranchDeletionToBulkIndexer(bulkIndexer, b.getProjectUuid(), b.getUuid()));
+          // all the documents related to this branch are deleted. On DELETION the row is always gone already,
+          // so this only narrows the search for a branch that still exists, such as a main-branch switch.
+          String projectUuid = dbClient.branchDao().selectByUuid(dbSession, branchUuid)
+            .map(BranchDto::getProjectUuid)
+            .orElse(null);
+          addBranchDeletionToBulkIndexer(bulkIndexer, projectUuid, branchUuid);
         }
       }
     }
@@ -523,13 +526,16 @@ public class IssueIndexer implements EventIndexer, AnalysisIndexer, NeedAuthoriz
     bulkIndexer.addDeletion(search);
   }
 
-  private static void addBranchDeletionToBulkIndexer(BulkIndexer bulkIndexer, String projectUUid, String branchUuid) {
+  /** @param projectUUid narrows the search to one shard; null searches all of them, each hit still carrying its own routing. */
+  private static void addBranchDeletionToBulkIndexer(BulkIndexer bulkIndexer, @Nullable String projectUUid, String branchUuid) {
     SearchRequest search = EsClient.prepareSearch(TYPE_ISSUE.getMainType())
       // routing is based on the parent (See BaseDoc#getRouting).
       // The parent is set to the projectUUid when an issue is indexed (See IssueDoc#setProjectUuid). We need to set it here
       // so that the search finds the indexed docs to be deleted.
-      .routing(AuthorizationDoc.idOf(projectUUid))
       .source(new SearchSourceBuilder().query(boolQuery().must(termQuery(FIELD_ISSUE_BRANCH_UUID, branchUuid))));
+    if (projectUUid != null) {
+      search.routing(AuthorizationDoc.idOf(projectUUid));
+    }
 
     bulkIndexer.addDeletion(search);
   }
