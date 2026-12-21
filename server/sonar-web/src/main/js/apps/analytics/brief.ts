@@ -266,10 +266,10 @@ function securityInsights(security: SecurityRemediation | undefined): Array<Insi
   return [mttrInsight(security), slaInsight(security)];
 }
 
-/** The median time to fix security issues getting shorter or longer than in the previous period. */
+/** The average time to fix security issues getting shorter or longer than in the previous period. */
 function mttrInsight(security: SecurityRemediation): Insight | undefined {
-  const now = security.totals.medianTimeToFixMs;
-  const then = security.previous.medianTimeToFixMs;
+  const now = security.totals.averageTimeToFixMs;
+  const then = security.previous.averageTimeToFixMs;
   const change = security.previous.complete ? getChange(now, then) : undefined;
   if (now === undefined || then === undefined || !isSignificant(change)) {
     return undefined;

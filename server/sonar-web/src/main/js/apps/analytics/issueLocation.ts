@@ -18,21 +18,50 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-const ELLIPSIS = '.....';
+const ELLIPSIS = '...';
+/** Keep at least this many characters on each side of the ellipsis when the name is long enough. */
+const MIN_SIDE = 4;
 
-/** Full location label: path, with `:L` + line when the line is known. */
+/** Join project (repo) name with the file path from root. */
+export function locationPath(
+  path: string | undefined,
+  fallback: string,
+  project?: string,
+): string {
+  const file = path ?? fallback;
+  return project ? `${project}/${file}` : file;
+}
+
+/** Full location label: project/path, with `:L` + line when the line is known. */
 export function formatIssueLocation(
   path: string | undefined,
   line: number | undefined,
   fallback: string,
+  project?: string,
 ): string {
-  const base = path ?? fallback;
+  const base = locationPath(path, fallback, project);
   return line !== undefined ? `${base}:L${line}` : base;
 }
 
+/** Last path segment (file name), or the whole string when there is no slash. */
+export function fileNameOf(path: string): string {
+  const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return slash >= 0 ? path.slice(slash + 1) : path;
+}
+
 /**
- * Shortens `text` with a middle ellipsis so it fits `maxWidth`, keeping the start and end. `measure` and `maxWidth`
- * use the same unit (typically CSS pixels).
+ * Split kept characters end-biased so the file name stays readable (`repo/file....name`).
+ * About 1/3 at the start, 2/3 at the end.
+ */
+function splitKeep(keep: number): { back: number; front: number } {
+  const front = Math.max(1, Math.ceil(keep / 3));
+  const back = Math.max(1, keep - front);
+  return { front, back };
+}
+
+/**
+ * Shortens `text` with a middle ellipsis so it fits `maxWidth`, keeping the start and (more of) the
+ * end readable (`file....name`). When too narrow for both sides, keeps the end (`...name.cls`).
  */
 export function middleEllipsis(
   text: string,
@@ -43,20 +72,29 @@ export function middleEllipsis(
   if (maxWidth <= 0 || measure(text) <= maxWidth) {
     return text;
   }
-  if (measure(ellipsis) >= maxWidth) {
+
+  const minKeep = Math.min(text.length, MIN_SIDE * 2);
+  const { front: minFront, back: minBack } = splitKeep(minKeep);
+  const minCandidate = `${text.slice(0, minFront)}${ellipsis}${text.slice(text.length - minBack)}`;
+
+  if (measure(minCandidate) > maxWidth) {
+    let end = text.length;
+    while (end > 0) {
+      const candidate = `${ellipsis}${text.slice(text.length - end)}`;
+      if (measure(candidate) <= maxWidth) {
+        return candidate;
+      }
+      end -= 1;
+    }
     return ellipsis;
   }
-  let lo = 0;
+
+  let lo = minKeep;
   let hi = text.length;
-  let best = ellipsis;
+  let best = minCandidate;
   while (lo <= hi) {
     const keep = Math.floor((lo + hi) / 2);
-    if (keep <= 0) {
-      hi = keep - 1;
-      continue;
-    }
-    const front = Math.ceil(keep / 2);
-    const back = Math.floor(keep / 2);
+    const { front, back } = splitKeep(keep);
     const candidate = `${text.slice(0, front)}${ellipsis}${text.slice(text.length - back)}`;
     if (measure(candidate) <= maxWidth) {
       best = candidate;
@@ -69,15 +107,26 @@ export function middleEllipsis(
 }
 
 /**
- * Fits a location into a column: the line suffix stays intact; only the path is middle-trimmed to the remaining width.
+ * Fits a location into a column as `repo/file....name:L12`: repo prefix is kept when possible,
+ * the path is middle-trimmed end-biased toward the file name, and `:L` is never dropped.
  */
 export function fitIssueLocation(
   path: string,
   line: number | undefined,
   maxWidth: number,
   measure: (value: string) => number,
+  project?: string,
 ): string {
   const suffix = line !== undefined ? `:L${line}` : '';
-  const budget = maxWidth - measure(suffix);
-  return `${middleEllipsis(path, budget, measure)}${suffix}`;
+  const budget = Math.max(0, maxWidth - measure(suffix));
+
+  if (project) {
+    const prefix = `${project}/`;
+    const prefixWidth = measure(prefix);
+    if (prefixWidth < budget) {
+      return `${prefix}${middleEllipsis(path, budget - prefixWidth, measure)}${suffix}`;
+    }
+  }
+
+  return `${middleEllipsis(locationPath(path, path, project), budget, measure)}${suffix}`;
 }

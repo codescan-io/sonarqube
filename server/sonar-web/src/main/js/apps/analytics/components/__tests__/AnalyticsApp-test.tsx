@@ -191,6 +191,16 @@ it('reads the last 7 days from the URL', async () => {
   expect(await screen.findByText('period: 7')).toBeInTheDocument();
 });
 
+it('opens the summary when the URL still names the projects tab', async () => {
+  mockFlag('true');
+  renderAnalyticsApp(ADMIN, '?tab=overview');
+
+  expect(await screen.findByText('executive brief')).toBeInTheDocument();
+  expect(
+    screen.queryByRole('link', { name: 'analytics.nav.item.projects' }),
+  ).not.toBeInTheDocument();
+});
+
 function renderAnalyticsApp(organization: Organization, search = '') {
   return renderComponent(
     <AnalyticsApp organization={organization} />,

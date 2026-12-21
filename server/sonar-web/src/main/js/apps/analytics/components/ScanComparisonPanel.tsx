@@ -1141,7 +1141,7 @@ function IssueTable({ issues }: Readonly<{ issues: AnalyticsIssue[] }>) {
     >
       {issues.map((issue) => (
         <TableRow key={issue.issueKey}>
-          <ContentCell>
+          <ContentCell className="sw-min-w-0">
             <IssueLocationLink issue={issue} />
           </ContentCell>
           <ContentCell>
@@ -1192,7 +1192,7 @@ function ChangeTable({
     >
       {changes.map((change) => (
         <TableRow key={`${change.issueKey}-${change.date}`}>
-          <ContentCell>
+          <ContentCell className="sw-min-w-0">
             <IssueLocationLink issue={{ ...change, projectKey }} />
           </ContentCell>
           <ContentCell>

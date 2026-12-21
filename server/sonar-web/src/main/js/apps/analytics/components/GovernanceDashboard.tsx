@@ -19,7 +19,8 @@
  */
 
 import { IconBug, IconCheckCircle, IconWarning, Text } from '@sonarsource/echoes-react';
-import { format } from 'date-fns';
+import { addDays, format, parseISO } from 'date-fns';
+import { useNavigate } from 'react-router-dom';
 import { FlagMessage } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
@@ -37,11 +38,12 @@ import { CsvTable, exportFileName } from '../csv';
 import {
   fromFirstActivity,
   fromFirstAnalysis,
+  periodEndDate,
   periodStart,
   usePeriodEnd,
   withCurrent,
 } from '../period';
-import { scopeParam, useProjectScope } from '../projectScope';
+import { scopeParam, useProjectScope, useScopedIssuesUrl } from '../projectScope';
 import { AnalyticsSection, sectionId } from '../report';
 import { periodRequest, useLoaded } from '../useLoaded';
 import AuditTrailPanel from './AuditTrailPanel';
@@ -124,7 +126,12 @@ export function ComplianceReport({ onScanChange, organization, period, scan }: R
         !error && <ComplianceSkeleton />
       ) : (
         <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
-          <PolicyTiles resolutions={data.resolutions} trend={data.trend} />
+          <PolicyTiles
+            organization={organization}
+            period={period}
+            resolutions={data.resolutions}
+            trend={data.trend}
+          />
           <TrendCharts organization={organization} period={period} {...data} />
         </div>
       )}
@@ -168,16 +175,33 @@ export function AdministrationReport({
   );
 }
 
+const ANY_STATUS = 'OPEN,CONFIRMED,ACCEPTED,FALSE_POSITIVE,FIXED,EXCEPTION';
+
 function PolicyTiles({
+  organization,
+  period,
   resolutions,
   trend,
-}: Readonly<{ resolutions: IssueResolutions; trend: QualityTrendPoint[] }>) {
+}: Readonly<{
+  organization: string;
+  period: number;
+  resolutions: IssueResolutions;
+  trend: QualityTrendPoint[];
+}>) {
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
   const first = periodStart(trend);
   const last = trend[trend.length - 1];
   const rateNow = passRate(last);
   const rateThen = passRate(first);
   const { totals } = resolutions;
+  const navigate = useNavigate();
+  const scopedIssuesUrl = useScopedIssuesUrl();
+  const end = usePeriodEnd();
+  const { from, to } = periodRequest(period, end);
+  const lastDay = to ?? format(periodEndDate(end), 'yyyy-MM-dd');
+  const createdBefore = format(addDays(parseISO(lastDay), 1), 'yyyy-MM-dd');
+  const openIssues = (query: Record<string, string>) =>
+    navigate(scopedIssuesUrl(query, organization));
 
   return (
     <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-4 sw-gap-4 sw-mb-6">
@@ -206,6 +230,7 @@ function PolicyTiles({
         icon={<IconCheckCircle />}
         info={translate('analytics.governance.compliance.fixed.info')}
         label={translate('analytics.governance.compliance.fixed')}
+        onClick={() => openIssues({ issueStatuses: 'FIXED' })}
       >
         {integer(fixed(totals))}
       </StatTile>
@@ -218,6 +243,13 @@ function PolicyTiles({
         icon={<IconBug />}
         info={translate('analytics.governance.compliance.introduced.info')}
         label={translate('analytics.governance.compliance.introduced')}
+        onClick={() =>
+          openIssues({
+            createdAfter: from,
+            createdBefore,
+            issueStatuses: ANY_STATUS,
+          })
+        }
       >
         {integer(totals.introduced)}
       </StatTile>
@@ -231,6 +263,7 @@ function PolicyTiles({
         icon={<IconWarning />}
         info={translate('analytics.governance.compliance.dismissed.info')}
         label={translate('analytics.governance.compliance.dismissed')}
+        onClick={() => openIssues({ issueStatuses: 'ACCEPTED,FALSE_POSITIVE' })}
       >
         {integer(dismissed(totals))}
       </StatTile>

@@ -407,7 +407,7 @@ public class IssueDao implements Dao {
   }
 
   /**
-   * Accepted and false-positive issues of the organization's main branches by resolution and expiry, the expiry being the group:
+   * Accepted, false-positive and exception issues of the organization's main branches by resolution and expiry, the expiry being the group:
    * {@code NONE} without an expiry date, {@code EXPIRED}, {@code SOON} when it expires before {@code soon}, {@code LATER} otherwise.
    * Only those of the main branch of the project {@code projectUuid} when it is set.
    */

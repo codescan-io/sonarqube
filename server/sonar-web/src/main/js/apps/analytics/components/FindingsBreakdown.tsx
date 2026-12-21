@@ -29,19 +29,17 @@ import { QualityTrendPoint, TypeSeverityCounts } from '../../../api/analytics';
 import { parseDate } from '../../../helpers/dates';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { getOrgIssuesUrl, getProjectSecurityHotspots } from '../../../helpers/urls';
-import { exportFileName } from '../csv';
-import { REPORT_ISSUE_TYPES, countOf, matrixTable } from '../governance';
+import { REPORT_ISSUE_TYPES, countOf } from '../governance';
 import { fromFirstAnalysis } from '../period';
 import { issuesQueryInScope, useProjectScope } from '../projectScope';
 import { useIsReport } from '../report';
+import { SECTION_FILTERS, getSectionFilters, setSectionFilters } from '../sectionFilters';
 import { SEVERITIES } from '../utils';
 import BarList from './charts/BarList';
 import ChartCard from './charts/ChartCard';
 import { HOTSPOT_COLOR, ISSUE_TYPE_COLORS, SEVERITY_COLORS } from './charts/colors';
-import Heatmap from './charts/Heatmap';
 import LineTimeline from './charts/LineTimeline';
 import CompactToggle from './CompactToggle';
-import ExportCsvButton from './ExportCsvButton';
 
 interface Props {
   /** Unresolved issues of main branches now, by type and severity, security hotspots to review included. */
@@ -77,7 +75,6 @@ export default function FindingsBreakdown({
   return (
     <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-8">
       <DrillDownCharts matrix={matrix} organization={organization} />
-      <MatrixCard matrix={matrix} organization={organization} />
       <TrendCharts trend={trend} weekly={weekly} />
     </div>
   );
@@ -167,6 +164,17 @@ function breakdownItems(matrix: TypeSeverityCounts, severityFirst: boolean, curr
   });
 }
 
+function readFindingsDrillDown(): { mode: DrillDown; selected?: string } {
+  const stored = getSectionFilters(SECTION_FILTERS.findings, {
+    mode: DrillDown.SeverityFirst as string,
+    selected: null as string | null,
+  });
+  const mode = stored.mode === DrillDown.TypeFirst ? DrillDown.TypeFirst : DrillDown.SeverityFirst;
+  const selected =
+    typeof stored.selected === 'string' && stored.selected !== '' ? stored.selected : undefined;
+  return { mode, selected };
+}
+
 /** Switches the first chart between severities and issue types. */
 function DrillDownToggle({
   mode,
@@ -198,17 +206,28 @@ function DrillDownCharts({
   organization,
 }: Readonly<{ matrix: TypeSeverityCounts; organization: string }>) {
   const isReport = useIsReport();
-  const [mode, setMode] = React.useState(DrillDown.SeverityFirst);
-  const [selected, setSelected] = React.useState<string>();
+  // A printed report stays on severities and does not overwrite the choice remembered for the page.
+  const [drill, setDrill] = React.useState(() =>
+    isReport
+      ? { mode: DrillDown.SeverityFirst, selected: undefined as string | undefined }
+      : readFindingsDrillDown(),
+  );
+  const { mode, selected } = drill;
   const severityFirst = mode === DrillDown.SeverityFirst;
+  React.useEffect(() => {
+    if (!isReport) {
+      setSectionFilters(SECTION_FILTERS.findings, { mode, selected: selected ?? null });
+    }
+  }, [isReport, mode, selected]);
+  const keys = primaryKeys(severityFirst);
   // Until a bar is picked, the breakdown shows the first item with findings rather than an empty card.
+  // A remembered bar from the other axis (severity vs type) is ignored.
   const current =
-    selected ??
-    primaryKeys(severityFirst).find((key) => countOf(matrix, ...pair(severityFirst, key)));
+    (selected !== undefined && keys.includes(selected) ? selected : undefined) ??
+    keys.find((key) => countOf(matrix, ...pair(severityFirst, key)));
 
   const changeMode = (value: DrillDown) => {
-    setMode(value);
-    setSelected(undefined);
+    setDrill({ mode: value, selected: undefined });
   };
 
   return (
@@ -230,7 +249,7 @@ function DrillDownCharts({
       >
         <BarList
           items={primaryItems(matrix, severityFirst)}
-          onSelect={setSelected}
+          onSelect={(key) => setDrill({ mode, selected: key })}
           selectedKey={current}
         />
       </ChartCard>
@@ -288,45 +307,6 @@ function BreakdownCard({
           }
         />
       )}
-    </ChartCard>
-  );
-}
-
-function MatrixCard({
-  matrix,
-  organization,
-}: Readonly<{ matrix: TypeSeverityCounts; organization: string }>) {
-  const navigate = useNavigate();
-  const project = useProjectScope();
-  const table = () =>
-    matrixTable(matrix, typeLabel, severityLabel, translate('analytics.governance.total'));
-  return (
-    <ChartCard
-      asOfToday
-      action={
-        <ExportCsvButton
-          fileName={exportFileName('open-findings-by-type-and-severity', organization)}
-          getTable={table}
-        />
-      }
-      className="sw-col-span-12"
-      description={translate('analytics.governance.security.matrix.description')}
-      title={translate('analytics.governance.security.matrix')}
-    >
-      <Heatmap
-        columns={SEVERITIES.map((severity) => ({ key: severity, label: severityLabel(severity) }))}
-        isSelectable={(type) => type !== HOTSPOT || project !== undefined}
-        onSelect={(type, severity) => openIssues(navigate, organization, project, type, severity)}
-        rows={REPORT_ISSUE_TYPES.map((type) => ({ key: type, label: typeLabel(type) }))}
-        values={Object.fromEntries(
-          REPORT_ISSUE_TYPES.map((type) => [
-            type,
-            Object.fromEntries(
-              SEVERITIES.map((severity) => [severity, countOf(matrix, type, severity)]),
-            ),
-          ]),
-        )}
-      />
     </ChartCard>
   );
 }

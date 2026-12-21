@@ -38,6 +38,7 @@ public class IssueAuditChangeDto {
   private String projectKey;
   private String projectName;
   private String filePath;
+  private String message;
 
   public String getUuid() {
     return uuid;
@@ -106,5 +107,11 @@ public class IssueAuditChangeDto {
   @CheckForNull
   public String getFilePath() {
     return filePath;
+  }
+
+  /** The issue message, or null when the issue has none. */
+  @CheckForNull
+  public String getMessage() {
+    return message;
   }
 }

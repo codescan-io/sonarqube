@@ -31,26 +31,24 @@ import {
   IconStatusResolved,
   IconWarning,
   Text,
+  TextSize,
 } from '@sonarsource/echoes-react';
 import * as React from 'react';
-import { Card } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
 import {
-  HealthWeights,
   QualityTrendPoint,
   getExceptions,
-  getHealthWeights,
   getIssueResolutions,
   getOrganizationActivity,
   getQualityTrend,
   getSecurityRemediation,
 } from '../../../api/analytics';
 import { getOrganizationHealth } from '../../../api/codescan-analytics';
-import { translate, translateWithParameters } from '../../../helpers/l10n';
+import { hasMessage, translate, translateWithParameters } from '../../../helpers/l10n';
 import { formatChange, getActivityRequest, getChange } from '../activity';
-import { BriefData, Insight, buildInsights, computeOrganizationHealth, formatDays } from '../brief';
-import { Health, share } from '../health';
+import { BriefData, Insight, buildInsights, formatDays } from '../brief';
+import { share } from '../health';
 import {
   fetchCurrentIssues,
   periodEndDate,
@@ -58,9 +56,9 @@ import {
   usePeriodEnd,
   withCurrent,
 } from '../period';
-import { healthInScope, scopeParam, useProjectScope } from '../projectScope';
+import { healthInScope, scopeParam, useProjectScope, useScopedIssuesUrl } from '../projectScope';
 import { getFocusList } from '../quality';
-import { AnalyticsTab } from '../report';
+import { AnalyticsSection, AnalyticsTab } from '../report';
 import { formatHours } from '../roi';
 import { periodRequest } from '../useLoaded';
 import { useOverviewData } from '../useOverviewData';
@@ -68,24 +66,25 @@ import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, STATUS_COLORS, tint } from './charts/colors';
 import { toDelta } from './charts/Delta';
 import { DashboardSkeleton, LoadError, SkeletonBlock, useRetry } from './DashboardStates';
-import HealthBreakdown from './HealthBreakdown';
-import HealthGrade, { GRADE_COLORS } from './HealthGrade';
 import { SlaList } from './SecurityRemediationPanel';
 import StatTile, { InfoText } from './StatTile';
+import SummaryProjects from './SummaryProjects';
+import { useNavigate } from 'react-router-dom';
 
 interface Props {
-  /** Opens the tab with the detail of a figure; figures are not clickable without it. */
-  onOpen?: (tab: AnalyticsTab) => void;
+  /** Opens the tab (and optional section) with the detail of a figure; figures are not clickable without it. */
+  onOpen?: (tab: AnalyticsTab, section?: AnalyticsSection) => void;
   organization: string;
   period: number;
 }
+
+const OPEN = 'OPEN,CONFIRMED';
 
 const TOP_RISKS = 3;
 const EXPIRING_SOON_DAYS = 30;
 /**
  * An optional part that takes longer than this is left out, so one slow service cannot hold the whole brief back.
- * Parts the health score and the headline numbers are computed from have no limit: leaving one out would quietly
- * change the grade, or show older counts than the Risk tab.
+ * Parts the headline numbers are computed from have no limit: leaving one out would show older counts than the Risk tab.
  */
 const OPTIONAL_TIMEOUT_MS = 8000;
 
@@ -112,26 +111,22 @@ async function fetchBrief(
     });
     return Promise.race([scored(promise), timeout]).finally(() => clearTimeout(timer));
   };
-  const [trend, current, resolutions, security, activity, health, healthWeights, exceptions] =
-    await Promise.all([
-      getQualityTrend(request),
-      scored(fetchCurrentIssues(organization, project)),
-      scored(getIssueResolutions(request)),
-      scored(getSecurityRemediation(request)),
-      scored(getOrganizationActivity(activityRequest)),
-      optional(getOrganizationHealth(organization).then((h) => healthInScope(h, project))),
-      // no time limit: the score would otherwise silently use the default weights
-      scored(getHealthWeights(organization)),
-      optional(
-        getExceptions({ organization, ps: 1, soonDays: EXPIRING_SOON_DAYS, ...scope }).then(
-          ({ summary }) => summary,
-        ),
+  const [trend, current, resolutions, security, activity, health, exceptions] = await Promise.all([
+    getQualityTrend(request),
+    scored(fetchCurrentIssues(organization, project)),
+    scored(getIssueResolutions(request)),
+    scored(getSecurityRemediation(request)),
+    scored(getOrganizationActivity(activityRequest)),
+    optional(getOrganizationHealth(organization).then((h) => healthInScope(h, project))),
+    optional(
+      getExceptions({ organization, ps: 1, soonDays: EXPIRING_SOON_DAYS, ...scope }).then(
+        ({ summary }) => summary,
       ),
-    ]);
+    ),
+  ]);
   return {
     activity,
     exceptions,
-    healthWeights,
     qualityGateChanges: health?.qualityGateChanges,
     resolutions,
     security,
@@ -142,8 +137,7 @@ async function fetchBrief(
 
 /**
  * Loads the brief for an organization and period, again on each retry; a failed load keeps the previous data of the
- * same organization, never another organization's. Weights saved while a load is on its way win over the ones that
- * load read before the save.
+ * same organization, never another organization's.
  */
 function useBrief(organization: string, period: number) {
   const project = useProjectScope();
@@ -153,24 +147,15 @@ function useBrief(organization: string, period: number) {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
   const [attempt, retry] = useRetry();
-  const saved = React.useRef<{ count: number; organization?: string; weights?: HealthWeights }>({
-    count: 0,
-  });
 
   React.useEffect(() => {
     let active = true;
-    const savesAtStart = saved.current.count;
     setLoading(true);
     setError(false);
     fetchBrief(organization, period, project, end).then(
       (result) => {
         if (active) {
-          const { count, organization: savedFor, weights } = saved.current;
-          const savedSince = count !== savesAtStart && savedFor === organization;
-          setLoaded({
-            data: savedSince ? { ...result, healthWeights: weights } : result,
-            organization,
-          });
+          setLoaded({ data: result, organization });
           setLoading(false);
         }
       },
@@ -186,34 +171,17 @@ function useBrief(organization: string, period: number) {
     };
   }, [organization, period, project, end, attempt]);
 
-  const saveWeights = React.useCallback(
-    (healthWeights: HealthWeights) => {
-      saved.current = { count: saved.current.count + 1, organization, weights: healthWeights };
-      setLoaded((previous) =>
-        previous?.organization === organization
-          ? { ...previous, data: { ...previous.data, healthWeights } }
-          : previous,
-      );
-    },
-    [organization],
-  );
-
-  return { data, error, loading, retry, saveWeights };
+  return { data, error, loading, retry };
 }
 
 /**
- * One page for leadership: an organization health grade and what it is made of, the headline numbers with how they
- * moved, a written summary of what changed, and where to act. It prints to a clean PDF and copies as plain text.
+ * One page for leadership: the headline numbers with how they moved, a written summary of what changed, where to act,
+ * and the projects table. It prints to a clean PDF and copies as plain text.
  */
 export default function ExecutiveBrief({ onOpen, organization, period }: Readonly<Props>) {
   const [now] = React.useState(() => new Date());
-  const { data, error, loading, retry, saveWeights } = useBrief(organization, period);
+  const { data, error, loading, retry } = useBrief(organization, period);
   const overview = useOverviewData(organization);
-
-  const health = React.useMemo(
-    () => (data ? computeOrganizationHealth(data, overview.projects, now) : undefined),
-    [data, overview.projects, now],
-  );
   const insights = React.useMemo(() => (data ? buildInsights(data) : []), [data]);
 
   return (
@@ -226,18 +194,16 @@ export default function ExecutiveBrief({ onOpen, organization, period }: Readonl
         />
       )}
 
-      {data === undefined || health === undefined ? (
+      {data === undefined ? (
         // also right after the organization changed, before its load has started
         (loading || !error) && <BriefSkeleton />
       ) : (
         <BriefContent
           data={data}
-          health={health}
           insights={insights}
           loading={loading}
           now={now}
           onOpen={onOpen}
-          onWeightsSaved={saveWeights}
           organization={organization}
           overview={overview}
         />
@@ -249,91 +215,35 @@ export default function ExecutiveBrief({ onOpen, organization, period }: Readonl
 /** The loaded brief: dimmed and marked busy while a newer one loads. */
 function BriefContent({
   data,
-  health,
   insights,
   loading,
   now,
   onOpen,
-  onWeightsSaved,
   organization,
   overview,
 }: Readonly<{
   data: BriefData;
-  health: Health;
   insights: Insight[];
   loading: boolean;
   now: Date;
-  onOpen?: (tab: AnalyticsTab) => void;
-  onWeightsSaved: (weights: HealthWeights) => void;
+  onOpen?: (tab: AnalyticsTab, section?: AnalyticsSection) => void;
   organization: string;
   overview: ReturnType<typeof useOverviewData>;
 }>) {
   return (
     <div aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
-      <HeadlineCards data={data} onOpen={onOpen} />
+      <HeadlineCards data={data} onOpen={onOpen} organization={organization} />
 
-      <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-6">
-        <HealthHero
-          className="sw-col-span-12 sm:sw-col-span-5"
-          health={health}
-          loading={overview.loadingProjects}
-          onWeightsSaved={onWeightsSaved}
-          organization={organization}
-          weights={data.healthWeights}
-        />
-        <InsightsCard className="sw-col-span-12 sm:sw-col-span-7" insights={insights} />
-      </div>
+      <InsightsCard className="sw-mb-6" insights={insights} />
 
-      <Kpis data={data} onOpen={onOpen} />
+      <Kpis data={data} onOpen={onOpen} organization={organization} />
 
       <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-6">
         <TopRisks className="sw-col-span-12" now={now} overview={overview} />
       </div>
-    </div>
-  );
-}
 
-function HealthHero({
-  className,
-  health,
-  loading,
-  onWeightsSaved,
-  organization,
-  weights,
-}: Readonly<{
-  className: string;
-  health: Health;
-  loading: boolean;
-  onWeightsSaved: (weights: HealthWeights) => void;
-  organization: string;
-  weights?: HealthWeights;
-}>) {
-  return (
-    <Card className={className}>
-      <div className="sw-flex sw-items-center sw-gap-4 sw-mb-6">
-        <HealthGrade grade={health.grade} score={health.score} size="lg" />
-        <div>
-          <Text as="p" isSubdued>
-            {translate('analytics.health.title')}
-          </Text>
-          <span className="sw-flex sw-items-baseline sw-gap-1">
-            <Score style={{ color: health.grade ? GRADE_COLORS[health.grade] : undefined }}>
-              {health.score ?? '-'}
-            </Score>
-            <Text isSubdued>/ 100</Text>
-          </span>
-        </div>
-      </div>
-      <HealthBreakdown
-        // a fresh editor for each organization: nothing typed for one is ever saved to another
-        key={organization}
-        health={health}
-        loading={loading}
-        onSaved={onWeightsSaved}
-        organization={organization}
-        weights={weights}
-      />
-    </Card>
+      <SummaryProjects organization={organization} />
+    </div>
   );
 }
 
@@ -346,7 +256,7 @@ const INSIGHT_ICONS = {
 function InsightsCard({
   className,
   insights,
-}: Readonly<{ className: string; insights: Insight[] }>) {
+}: Readonly<{ className?: string; insights: Insight[] }>) {
   return (
     <ChartCard
       className={className}
@@ -356,11 +266,11 @@ function InsightsCard({
       {insights.length === 0 ? (
         <Text isSubdued>{translate('analytics.brief.insights.none')}</Text>
       ) : (
-        <ul className="sw-flex sw-flex-col sw-gap-3">
+        <ul className="sw-flex sw-flex-col sw-gap-2 sw-w-full sw-mb-0">
           {insights.map(({ key, text, tone }) => {
             const { Icon, color } = INSIGHT_ICONS[tone];
             return (
-              <li className="sw-flex sw-items-start sw-gap-3" key={key}>
+              <li className="sw-flex sw-items-start sw-gap-2 sw-w-full sw-mb-0" key={key}>
                 <InsightIcon
                   aria-label={translate('analytics.brief.tone', tone)}
                   role="img"
@@ -368,7 +278,7 @@ function InsightsCard({
                 >
                   <Icon />
                 </InsightIcon>
-                <Text>{text}</Text>
+                <InsightText>{text}</InsightText>
               </li>
             );
           })}
@@ -393,9 +303,29 @@ function percent(value?: number) {
   return value === undefined ? '-' : `${Math.round(value)}%`;
 }
 
-/** The click handler that opens a tab, or none when figures are not clickable. */
-function opener(onOpen: ((tab: AnalyticsTab) => void) | undefined, tab: AnalyticsTab) {
-  return onOpen ? () => onOpen(tab) : undefined;
+/** Quiet placeholder when a figure has no value; keeps StatTile number styling for real counts. */
+function UnavailableValue() {
+  return (
+    <Text
+      as="span"
+      isSubdued
+      size={TextSize.Small}
+      style={{ fontSize: '0.875rem', fontWeight: 400, lineHeight: 1.25 }}
+    >
+      {hasMessage('analytics.security.unavailable')
+        ? translate('analytics.security.unavailable')
+        : 'Unavailable'}
+    </Text>
+  );
+}
+
+/** The click handler that opens a tab (and section), or none when figures are not clickable. */
+function opener(
+  onOpen: ((tab: AnalyticsTab, section?: AnalyticsSection) => void) | undefined,
+  tab: AnalyticsTab,
+  section?: AnalyticsSection,
+) {
+  return onOpen ? () => onOpen(tab, section) : undefined;
 }
 
 /** The point at the start of the period and the latest one. */
@@ -462,8 +392,13 @@ function ComplianceTile({ data, onClick }: TileProps) {
   );
 }
 
-/** Open findings: issues plus hotspots to review. */
-function FindingsTile({ data, onClick }: TileProps) {
+/** Open findings: issues plus hotspots to review. Opens Issues filtered to the open findings the figure counts. */
+function FindingsTile({
+  data,
+  organization,
+}: Readonly<{ data: BriefData; organization: string }>) {
+  const navigate = useNavigate();
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const { first, last } = trendEnds(data.trend);
   const findingsChange = last && first ? getChange(findingsOf(last), findingsOf(first)) : undefined;
   return (
@@ -482,7 +417,7 @@ function FindingsTile({ data, onClick }: TileProps) {
       icon={<IconBug />}
       info={translate('analytics.brief.headline.findings.info')}
       label={translate('analytics.brief.headline.findings')}
-      onClick={onClick}
+      onClick={() => navigate(scopedIssuesUrl({ issueStatuses: OPEN }, organization))}
       trend={data.trend.map(findingsOf)}
     >
       {last ? integer(findingsOf(last)) : '-'}
@@ -490,8 +425,13 @@ function FindingsTile({ data, onClick }: TileProps) {
   );
 }
 
-/** Release blockers: blocker and critical issues. */
-function BlockersTile({ data, onClick }: TileProps) {
+/** Release blockers: blocker and critical issues. Opens Issues filtered to those severities and open status. */
+function BlockersTile({
+  data,
+  organization,
+}: Readonly<{ data: BriefData; organization: string }>) {
+  const navigate = useNavigate();
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const { last } = trendEnds(data.trend);
   const blockers = last?.bySeverity?.BLOCKER ?? 0;
   const criticals = last?.bySeverity?.CRITICAL ?? 0;
@@ -506,7 +446,14 @@ function BlockersTile({ data, onClick }: TileProps) {
       icon={<IconError />}
       info={translate('analytics.brief.headline.blockers.info')}
       label={translate('analytics.brief.headline.blockers')}
-      onClick={onClick}
+      onClick={() =>
+        navigate(
+          scopedIssuesUrl(
+            { issueStatuses: OPEN, severities: 'BLOCKER,CRITICAL' },
+            organization,
+          ),
+        )
+      }
       trend={data.trend.map(blockersOf)}
     >
       {last ? integer(blockers + criticals) : '-'}
@@ -539,61 +486,51 @@ function ExceptionsTile({ data, onClick }: TileProps) {
   );
 }
 
-/** What waits for a review: hotspots to review and expired exceptions. */
-function ReviewTile({ data, onClick }: TileProps) {
-  const { exceptions } = data;
-  return (
-    <StatTile
-      color={
-        exceptions && exceptions.hotspotsToReview + exceptions.expired > 0
-          ? STATUS_COLORS.danger
-          : STATUS_COLORS.success
-      }
-      footnote={
-        exceptions
-          ? translateWithParameters(
-              'analytics.brief.headline.review.footnote',
-              integer(exceptions.hotspotsToReview),
-              integer(exceptions.expired),
-            )
-          : undefined
-      }
-      icon={<IconClock />}
-      info={translate('analytics.governance.exceptions.awaiting_review.info')}
-      label={translate('analytics.brief.headline.review')}
-      onClick={onClick}
-    >
-      {exceptions ? integer(exceptions.hotspotsToReview + exceptions.expired) : '-'}
-    </StatTile>
-  );
-}
-
 /**
- * The five figures a reader checks first: compliance, findings, release blockers, exceptions and what waits for a
- * review. Each opens the tab with its detail.
+ * The four figures a reader checks first: compliance, findings, release blockers and exceptions.
+ * Findings and blockers open the matching issues; the others open the matching report section.
  */
 function HeadlineCards({
   data,
   onOpen,
-}: Readonly<{ data: BriefData; onOpen?: (tab: AnalyticsTab) => void }>) {
+  organization,
+}: Readonly<{
+  data: BriefData;
+  onOpen?: (tab: AnalyticsTab, section?: AnalyticsSection) => void;
+  organization: string;
+}>) {
   return (
-    <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 lg:sw-grid-cols-5 sw-gap-4 sw-mb-6">
-      <ComplianceTile data={data} onClick={opener(onOpen, AnalyticsTab.Compliance)} />
-      <FindingsTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
-      <BlockersTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
-      <ExceptionsTile data={data} onClick={opener(onOpen, AnalyticsTab.Compliance)} />
-      <ReviewTile data={data} onClick={opener(onOpen, AnalyticsTab.Compliance)} />
+    <div className="sw-grid sw-grid-cols-4 sw-gap-4 sw-mb-6">
+      <ComplianceTile
+        data={data}
+        onClick={opener(onOpen, AnalyticsTab.Compliance, AnalyticsSection.Compliance)}
+      />
+      <FindingsTile data={data} organization={organization} />
+      <BlockersTile data={data} organization={organization} />
+      <ExceptionsTile
+        data={data}
+        onClick={opener(onOpen, AnalyticsTab.Compliance, AnalyticsSection.Exceptions)}
+      />
     </div>
   );
 }
 
 /** Open vulnerabilities and how they moved since the period start. */
-function VulnerabilitiesTile({ data, onClick }: TileProps) {
+function VulnerabilitiesTile({
+  data,
+  organization,
+}: Readonly<{ data: BriefData; organization: string }>) {
+  const navigate = useNavigate();
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const { first, last } = trendEnds(data.trend);
   const vulnerabilityChange = getChange(last?.vulnerabilities, first?.vulnerabilities);
   return (
     <StatTile
-      onClick={onClick}
+      onClick={() =>
+        navigate(
+          scopedIssuesUrl({ issueStatuses: OPEN, types: 'VULNERABILITY' }, organization),
+        )
+      }
       color={STATUS_COLORS.danger}
       delta={changeDelta(vulnerabilityChange, translate('analytics.quality.since_period_start'))}
       icon={<IconSecurityFinding />}
@@ -606,24 +543,26 @@ function VulnerabilitiesTile({ data, onClick }: TileProps) {
   );
 }
 
-/** The median time to fix security issues, against the previous period when that one is complete. */
+/** The average time to fix security issues, against the previous period when that one is complete. */
 function MttrTile({ data, onClick }: TileProps) {
   const { security } = data;
-  const mttrChange = security?.previous.complete
-    ? getChange(security.totals.medianTimeToFixMs, security.previous.medianTimeToFixMs)
+  const attfChange = security?.previous.complete
+    ? getChange(security.totals.averageTimeToFixMs, security.previous.averageTimeToFixMs)
     : undefined;
   return (
     <StatTile
       onClick={onClick}
       color={STATUS_COLORS.info}
-      delta={changeDelta(mttrChange, translate('analytics.activity.vs_previous_period'))}
+      delta={changeDelta(attfChange, translate('analytics.activity.vs_previous_period'))}
       icon={<IconClock />}
       info={translate('analytics.security.mttr.info')}
       label={translate('analytics.security.mttr')}
     >
-      {security?.totals.medianTimeToFixMs === undefined
-        ? '-'
-        : formatDays(security.totals.medianTimeToFixMs)}
+      {security?.totals.averageTimeToFixMs === undefined ? (
+        <UnavailableValue />
+      ) : (
+        formatDays(security.totals.averageTimeToFixMs)
+      )}
     </StatTile>
   );
 }
@@ -660,7 +599,7 @@ function SlaComplianceTile({ data, onClick }: TileProps) {
       }
       label={translate('analytics.security.compliance')}
     >
-      {percent(compliance)}
+      {compliance === undefined ? <UnavailableValue /> : percent(compliance)}
     </StatTile>
   );
 }
@@ -721,14 +660,31 @@ function NetChangeTile({ data, onClick }: TileProps) {
 function Kpis({
   data,
   onOpen,
-}: Readonly<{ data: BriefData; onOpen?: (tab: AnalyticsTab) => void }>) {
+  organization,
+}: Readonly<{
+  data: BriefData;
+  onOpen?: (tab: AnalyticsTab, section?: AnalyticsSection) => void;
+  organization: string;
+}>) {
   return (
     <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-5 sw-gap-4 sw-mb-6">
-      <VulnerabilitiesTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
-      <MttrTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
-      <SlaComplianceTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
-      <BacklogTile data={data} onClick={opener(onOpen, AnalyticsTab.Risk)} />
-      <NetChangeTile data={data} onClick={opener(onOpen, AnalyticsTab.Compliance)} />
+      <VulnerabilitiesTile data={data} organization={organization} />
+      <MttrTile
+        data={data}
+        onClick={opener(onOpen, AnalyticsTab.Risk, AnalyticsSection.Remediation)}
+      />
+      <SlaComplianceTile
+        data={data}
+        onClick={opener(onOpen, AnalyticsTab.Risk, AnalyticsSection.Remediation)}
+      />
+      <BacklogTile
+        data={data}
+        onClick={opener(onOpen, AnalyticsTab.Risk, AnalyticsSection.Remediation)}
+      />
+      <NetChangeTile
+        data={data}
+        onClick={opener(onOpen, AnalyticsTab.Compliance, AnalyticsSection.Compliance)}
+      />
     </div>
   );
 }
@@ -777,12 +733,6 @@ function TopRisks({
   );
 }
 
-const Score = styled.span`
-  font-size: 2.5rem;
-  font-weight: 700;
-  line-height: 1;
-`;
-
 const InsightIcon = styled.span`
   display: inline-flex;
   align-items: center;
@@ -791,6 +741,16 @@ const InsightIcon = styled.span`
   width: 24px;
   height: 24px;
   border-radius: 50%;
+`;
+
+/** Full card width: Echoes Text keeps a readable measure that wraps early in a wide panel. */
+const InsightText = styled.p`
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  max-width: none;
+  color: var(--echoes-color-text-default);
+  font: var(--echoes-typography-text-default-regular);
 `;
 
 const Rank = styled.span`
@@ -818,12 +778,16 @@ function formatSigned(value: number, format: (n: number) => string) {
 function BriefSkeleton() {
   return (
     <DashboardSkeleton>
-      <div className="sw-grid sw-grid-cols-12 sw-gap-6 sw-mb-6">
-        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-5" style={{ height: 280 }} />
-        <SkeletonBlock className="sw-col-span-12 sm:sw-col-span-7" style={{ height: 280 }} />
+      <div className="sw-grid sw-grid-cols-4 sw-gap-4 sw-mb-6">
+        {[0, 1, 2, 3].map((i) => (
+          <SkeletonBlock key={i} style={{ height: 132 }} />
+        ))}
       </div>
-      <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-3 sw-gap-4 sw-mb-6">
-        {[0, 1, 2, 3, 4, 5].map((i) => (
+      <div className="sw-grid sw-grid-cols-12 sw-gap-4 sw-mb-6">
+        <SkeletonBlock className="sw-col-span-12" style={{ height: 180 }} />
+      </div>
+      <div className="sw-grid sw-grid-cols-2 sm:sw-grid-cols-5 sw-gap-4 sw-mb-6">
+        {[0, 1, 2, 3, 4].map((i) => (
           <SkeletonBlock key={i} style={{ height: 132 }} />
         ))}
       </div>

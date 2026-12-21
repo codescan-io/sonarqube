@@ -341,7 +341,8 @@
     r.name as ruleName,
     p.kee as projectKey,
     p.name as projectName,
-    comp.path as filePath
+    comp.path as filePath,
+    i.message as message
   </sql>
 
   <!-- the changes of an organization's issues, without the file of each issue -->

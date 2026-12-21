@@ -38,6 +38,7 @@ import org.sonar.db.project.ProjectDto;
 import org.sonar.db.user.UserDto;
 import org.sonar.server.exceptions.NotFoundException;
 
+import static org.sonar.api.issue.Issue.RESOLUTION_EXCEPTION;
 import static org.sonar.api.issue.Issue.RESOLUTION_FALSE_POSITIVE;
 import static org.sonar.api.issue.Issue.RESOLUTION_WONT_FIX;
 import static org.sonar.api.utils.DateUtils.formatDateTime;
@@ -49,10 +50,13 @@ class AnalyticsIssues {
     // static only
   }
 
-  /** The issue status the UI shows for an accepted or false-positive resolution, the resolution itself otherwise. */
+  /** The issue status the UI shows for an accepted, exception or false-positive resolution, the resolution itself otherwise. */
   static String exceptionStatus(@Nullable String resolution) {
     if (RESOLUTION_WONT_FIX.equals(resolution)) {
       return "ACCEPTED";
+    }
+    if (RESOLUTION_EXCEPTION.equals(resolution)) {
+      return "EXCEPTION";
     }
     return RESOLUTION_FALSE_POSITIVE.equals(resolution) ? "FALSE_POSITIVE" : resolution;
   }

@@ -53,6 +53,8 @@ const issue = (n: number) => ({
 });
 
 beforeEach(() => {
+  // jsdom has no canvas; the location link measures text with one. Returning null keeps the fitted initial label.
+  jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => null);
   jest.clearAllMocks();
   jest.mocked(searchProjects).mockResolvedValue({
     components: [{ key: 'payments', name: 'Payments' }],
@@ -116,8 +118,10 @@ it('pages through thousands of new findings on the server', async () => {
   const user = userEvent.setup();
   renderPanel();
 
+  // Long paths are middle-truncated in the table; the full project/path stays on the title.
+  expect(await screen.findByText(/Class1\.cls:L1$/)).toBeInTheDocument();
   expect(
-    await screen.findByText('force-app/main/default/classes/very/long/path/to/Class1.cls:L1'),
+    screen.getByTitle('payments/force-app/main/default/classes/very/long/path/to/Class1.cls:L1'),
   ).toBeInTheDocument();
   expect(getScanComparisonIssues).toHaveBeenLastCalledWith(
     expect.objectContaining({ list: ScanList.New, p: 1, ps: 5, baseAnalysis: 'A1' }),

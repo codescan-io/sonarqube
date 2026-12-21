@@ -33,13 +33,12 @@ import { scopeParam, useProjectScope, useScopedIssuesUrl } from '../projectScope
 import { periodRequest, useLoaded } from '../useLoaded';
 import { SEVERITIES } from '../utils';
 import ChartCard from './charts/ChartCard';
-import { MAGNITUDE_COLOR, SEVERITY_COLORS } from './charts/colors';
+import { SEVERITY_COLORS } from './charts/colors';
 import ColumnTimeline from './charts/ColumnTimeline';
-import Sparkline from './charts/Sparkline';
 import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
 import ExportCsvButton from './ExportCsvButton';
 
-const COLUMNS = ['26%', '8%', '22%', '10%', '10%', '12%', '12%'];
+const COLUMNS = ['34%', '10%', '20%', '12%', '12%', '12%'];
 const TREND_RULES = 5;
 /** Hues for the most active rules in the trend chart: slots 1-5 of the reference palette. */
 const RULE_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#8a63d2'];
@@ -122,11 +121,10 @@ function RulesTable({
         <TableRow>
           <ContentCell>{translate('analytics.quality.rule')}</ContentCell>
           <NumericalCell>{translate('analytics.governance.rules.open')}</NumericalCell>
-          <ContentCell>{translate('analytics.governance.rules.by_severity')}</ContentCell>
+          <ContentCell>{translate('analytics.governance.rules.severity')}</ContentCell>
           <NumericalCell>{translate('analytics.governance.rules.dismissed')}</NumericalCell>
           <NumericalCell>{translate('analytics.governance.rules.fixed')}</NumericalCell>
           <NumericalCell>{translate('analytics.governance.rules.introduced')}</NumericalCell>
-          <ContentCell>{translate('analytics.governance.rules.trend')}</ContentCell>
         </TableRow>
       }
     >
@@ -146,9 +144,7 @@ function RulesTable({
                 )}
               </span>
               <Text isSubdued size={TextSize.Small}>
-                {[rule.language, rule.severity && translate('severity', rule.severity), rule.key]
-                  .filter(Boolean)
-                  .join(' · ')}
+                {[rule.language, rule.key].filter(Boolean).join(' · ')}
               </Text>
             </span>
           </ContentCell>
@@ -178,7 +174,7 @@ function RulesTable({
                       className="sw-inline-block sw-w-2 sw-h-2 sw-rounded-1"
                       style={{ backgroundColor: SEVERITY_COLORS[severity] }}
                     />
-                    {`${integer(rule.issues.openBySeverity[severity] ?? 0)} ${translate('severity', severity)}`}
+                    {translate('severity', severity)}
                   </span>
                 ))}
               </span>
@@ -198,13 +194,6 @@ function RulesTable({
           </NumericalCell>
           <NumericalCell>{integer(rule.issues.fixed)}</NumericalCell>
           <NumericalCell>{`+${integer(rule.introduced)} / −${integer(rule.closed)}`}</NumericalCell>
-          <ContentCell>
-            <Sparkline
-              color={MAGNITUDE_COLOR}
-              values={rule.timeline.map((point) => point.introduced)}
-              width={96}
-            />
-          </ContentCell>
         </TableRow>
       ))}
     </Table>

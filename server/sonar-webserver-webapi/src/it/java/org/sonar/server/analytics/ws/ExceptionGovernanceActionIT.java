@@ -91,6 +91,8 @@ class ExceptionGovernanceActionIT {
     assertThat(def.responseExampleAsString()).isNotEmpty();
     assertThat(def.params()).extracting(WebService.Param::key)
       .containsOnly("organization", "statuses", "project", "soonDays", "p", "ps");
+    assertThat(def.param("statuses").possibleValues()).containsExactlyInAnyOrder("ACCEPTED", "FALSE_POSITIVE", "EXCEPTION");
+    assertThat(def.param("statuses").defaultValue()).isEqualTo("ACCEPTED,FALSE_POSITIVE,EXCEPTION");
   }
 
   @Test
@@ -157,6 +159,21 @@ class ExceptionGovernanceActionIT {
     // and every project without one, as before
     assertJson(call().execute().getInput()).isSimilarTo(
       "{\"summary\": {\"accepted\": 1, \"falsePositive\": 2, \"hotspotsToReview\": 1}, \"paging\": {\"total\": 3}}");
+  }
+
+  @Test
+  void list_exception_resolution() {
+    IssueDto markedException = exception("EXCEPTION", NOW + 5 * DAY, 1);
+    UserDto alice = testing.insertUser("alice");
+    mark(markedException, "EXCEPTION", alice, NOW - DAY);
+
+    String json = call().setParam("statuses", "EXCEPTION").execute().getInput();
+
+    assertJson(json).isSimilarTo("""
+      {"summary": {"accepted": 0, "falsePositive": 0, "expiringSoon": 1},
+       "paging": {"total": 1},
+       "exceptions": [{"issueKey": "%s", "issueStatus": "EXCEPTION", "markedBy": {"login": "alice"}}]}
+      """.formatted(markedException.getKey()));
   }
 
   @Test

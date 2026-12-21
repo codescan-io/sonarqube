@@ -152,6 +152,10 @@ it('merges period fixes with open counts from issues/search, severity by severit
     '/api/analytics/security_remediation',
     expect.objectContaining({ include: 'fixes', organization: 'org-a' }),
   );
+  expect(getJSON).toHaveBeenCalledWith(
+    '/api/analytics/security_remediation',
+    expect.not.objectContaining({ slaDays: expect.anything() }),
+  );
   expect(getJSON).not.toHaveBeenCalledWith(
     '/api/analytics/security_remediation',
     expect.objectContaining({ include: 'open' }),
@@ -174,9 +178,9 @@ it('loads open counts once for every period, and asks for the fixes of each', as
 
   // open path is cached by org+project: no further issues/search for the second period
   expect(jest.mocked(searchIssues).mock.calls.length).toBe(openCallsAfterFirst);
-  expect(jest.mocked(getJSON).mock.calls.filter(([, data]) => data?.include === 'fixes')).toHaveLength(
-    2,
-  );
+  expect(
+    jest.mocked(getJSON).mock.calls.filter(([, data]) => data?.include === 'fixes'),
+  ).toHaveLength(2);
   expect(searchIssues).toHaveBeenCalledWith(
     expect.objectContaining({
       issueStatuses: 'OPEN,CONFIRMED',
@@ -184,4 +188,47 @@ it('loads open counts once for every period, and asks for the fixes of each', as
       projects: 'shop',
     }),
   );
+});
+
+it('sends a saved SLA and counts open issues against those days', async () => {
+  localStorage.setItem(
+    'analytics.slaDays.org-sla',
+    JSON.stringify({ BLOCKER: 7, HIGH: 7, MEDIUM: 14, LOW: 21, INFO: 28 }),
+  );
+
+  const result = await getSecurityRemediation({ from: '2026-10-01', organization: 'org-sla' });
+
+  expect(getJSON).toHaveBeenCalledWith(
+    '/api/analytics/security_remediation',
+    expect.objectContaining({
+      include: 'fixes',
+      organization: 'org-sla',
+      slaDays: 'BLOCKER:7,HIGH:7,MEDIUM:14,LOW:21,INFO:28',
+    }),
+  );
+  expect(result.severities.find((severity) => severity.severity === 'HIGH')).toEqual(
+    expect.objectContaining({ openPastSla: 1, slaDays: 7 }),
+  );
+  expect(result.severities.find((severity) => severity.severity === 'INFO')?.slaDays).toBe(28);
+  localStorage.removeItem('analytics.slaDays.org-sla');
+});
+
+it('an explicit SLA overrides the one saved for the organization', async () => {
+  localStorage.setItem('analytics.slaDays.org-override', JSON.stringify({ HIGH: 7 }));
+
+  const result = await getSecurityRemediation({
+    from: '2026-10-01',
+    organization: 'org-override',
+    slaDays: { HIGH: 9 },
+  });
+
+  expect(getJSON).toHaveBeenCalledWith(
+    '/api/analytics/security_remediation',
+    expect.objectContaining({
+      slaDays: 'BLOCKER:30,HIGH:9,MEDIUM:90,LOW:180,INFO:365',
+    }),
+  );
+  expect(result.severities.find((severity) => severity.severity === 'HIGH')?.slaDays).toBe(9);
+  expect(result.severities.find((severity) => severity.severity === 'BLOCKER')?.slaDays).toBe(30);
+  localStorage.removeItem('analytics.slaDays.org-override');
 });

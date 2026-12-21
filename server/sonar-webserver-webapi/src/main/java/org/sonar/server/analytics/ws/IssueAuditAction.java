@@ -208,6 +208,7 @@ public class IssueAuditAction implements AnalyticsWsAction {
       .prop("projectKey", change.getProjectKey())
       .prop("projectName", change.getProjectName())
       .prop("filePath", change.getFilePath())
+      .prop("message", change.getMessage())
       .endObject();
   }
 

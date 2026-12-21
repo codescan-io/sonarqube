@@ -69,6 +69,7 @@ import {
 import {
   PERIOD_BAR_ID,
   SECTION_GAP_PX,
+  cancelSmoothScroll,
   scrollBelowHeader,
   sectionScrollOffset,
   useSectionScrollSpy,
@@ -105,7 +106,12 @@ function atPageBottom() {
  * loaded far enough to render it. A tab picked without a section opens at the start of the page.
  */
 function useScrollToSection(section: AnalyticsSection | undefined, request: number) {
+  // The section chosen with this navigation, including Findings (`analytics-section-findings`). Scroll-spy highlight
+  // is kept out of this hook so following the page as the user scrolls cannot pull them back to a section.
+  const sectionRef = React.useRef(section);
+  sectionRef.current = section;
   React.useEffect(() => {
+    const section = sectionRef.current;
     if (section === undefined) {
       // a tab picked from the side panel or a tile opens at the start of the page, wherever the previous one was
       // scrolled to; the first render keeps the position the browser restored
@@ -120,7 +126,7 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
     // only what loads on the analytics page counts: a busy element elsewhere does not move the section
     const settled = () =>
       (document.getElementById(PAGE_ID)?.querySelector('[aria-busy="true"]') ?? null) === null;
-    const scroll = () => {
+    const scroll = (smooth: boolean) => {
       const target = document.getElementById(sectionId(section));
       if (target === null) {
         return false;
@@ -129,15 +135,22 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
       const offset = sectionScrollOffset();
       const reachable = top < offset || !atPageBottom();
       if (Math.abs(top - offset) > SCROLL_TOLERANCE_PX && reachable) {
-        scrollBelowHeader(target);
+        scrollBelowHeader(target, smooth);
       }
       return true;
     };
-    if (scroll() && settled()) {
+    if (scroll(true) && settled()) {
       return undefined;
     }
-    const observer = new MutationObserver(() => {
-      if (scroll() && settled()) {
+    const observer = new MutationObserver((mutations) => {
+      // aria-busy flips while Policy & Trend (and the other panels) reload. That does not move the section, and
+      // scrolling on it jumps the page and closes the project menu. Only an added or removed node can move it.
+      const layoutChanged = mutations.some((mutation) => mutation.type === 'childList');
+      if (layoutChanged) {
+        // Instant: overlapping smooth scrolls while panels load bounce the page up and down.
+        scroll(false);
+      }
+      if (document.getElementById(sectionId(section)) !== null && settled()) {
         stop();
       }
     });
@@ -146,11 +159,16 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
     function stop() {
       observer.disconnect();
       clearTimeout(timeout);
-      USER_SCROLL_EVENTS.forEach((type) => window.removeEventListener(type, stop));
+      USER_SCROLL_EVENTS.forEach((type) => window.removeEventListener(type, onUserScroll));
+    }
+
+    function onUserScroll() {
+      cancelSmoothScroll();
+      stop();
     }
 
     USER_SCROLL_EVENTS.forEach((type) =>
-      window.addEventListener(type, stop, { passive: true, once: true }),
+      window.addEventListener(type, onUserScroll, { passive: true, once: true }),
     );
     observer.observe(document.body, {
       attributeFilter: ['aria-busy'],
@@ -159,7 +177,7 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
       subtree: true,
     });
     return stop;
-  }, [section, request]);
+  }, [request]);
 }
 
 const PERIOD_PARAM = 'period';
@@ -183,8 +201,13 @@ interface Props {
   organization?: Organization;
 }
 
-/** The tab a URL asks for, under its current or legacy name; the summary when it names none. */
+/** The tab a URL asks for, under its current or legacy name; the summary when it names none.
+ * The projects page is part of the summary now, so an old projects URL opens the summary.
+ */
 function resolveTab(requested: string) {
+  if (requested === AnalyticsTab.Projects) {
+    return AnalyticsTab.Summary;
+  }
   return (
     ANALYTICS_TABS.find((value) => value === requested) ??
     LEGACY_TABS[requested] ??
@@ -240,6 +263,9 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
   const section = resolveSection(searchParams.get(SECTION_PARAM), tab);
   // Counts the clicks, so picking the same section again scrolls back to it.
   const [scrollRequest, setScrollRequest] = React.useState(0);
+  // Highlight follows the page as it scrolls. Kept out of the URL: rewriting `section` on every
+  // scroll tick re-rendered the tab and fought the user's scroll (up/down glitch).
+  const [activeSection, setActiveSection] = React.useState(section);
   const navigate = (value: AnalyticsTab, target?: AnalyticsSection) => {
     setSearchParams(
       (params) => {
@@ -251,29 +277,16 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
       },
       { replace: true },
     );
+    setActiveSection(target);
     setScrollRequest((count) => count + 1);
   };
-  const changeTab = (value: AnalyticsTab) => navigate(value);
+  React.useEffect(() => {
+    setActiveSection(section);
+  }, [section, tab]);
   useScrollToSection(section, scrollRequest);
   // As the page scrolls, keep the side panel on the subsection under the sticky header.
   const pageSections = React.useMemo(() => TAB_SECTIONS[tab] ?? [], [tab]);
-  const syncSectionFromScroll = React.useCallback(
-    (next: AnalyticsSection) => {
-      setSearchParams(
-        (params) => {
-          if (params.get(SECTION_PARAM) === next) {
-            return params;
-          }
-          const updated = new URLSearchParams(params);
-          updated.set(SECTION_PARAM, next);
-          return updated;
-        },
-        { replace: true },
-      );
-    },
-    [setSearchParams],
-  );
-  useSectionScrollSpy(pageSections, syncSectionFromScroll);
+  useSectionScrollSpy(pageSections, setActiveSection);
   const changePeriod = (value: AnalyticsPeriod) =>
     setSearchParams(
       (params) => {
@@ -349,13 +362,14 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
             <AnalyticsSidebar
               onDownload={setReport}
               onNavigate={navigate}
-              section={section}
+              section={activeSection}
               tab={tab}
             />
             <div
               aria-labelledby={getTabId(tab)}
               className="sw-flex-1 sw-min-w-0"
               id={getTabPanelId(tab)}
+              style={{ overflowAnchor: 'none' }}
               role="region"
             >
               <ScopeBar
@@ -371,10 +385,11 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
               />
               <ProjectScopeContext.Provider value={project}>
                 <PeriodEndContext.Provider value={periodEnd}>
-                  {/* drawn again for another project or range, so every panel loads its data from scratch */}
+                  {/* drawn again for another project or range, so every panel loads its data from scratch.
+                      The project menu stays outside this key: a reload must not remount it and close the menu. */}
                   <TabContent
                     key={`${project ?? ''}|${periodEnd ?? ''}`}
-                    onOpen={changeTab}
+                    onOpen={navigate}
                     onScanChange={setScan}
                     organization={organization.kee}
                     period={period}
@@ -516,7 +531,7 @@ function TabContent({
   scan,
   tab,
 }: Readonly<{
-  onOpen: (tab: AnalyticsTab) => void;
+  onOpen: (tab: AnalyticsTab, section?: AnalyticsSection) => void;
   onScanChange: (scan: ScanSelection) => void;
   organization: string;
   period: AnalyticsPeriod;
