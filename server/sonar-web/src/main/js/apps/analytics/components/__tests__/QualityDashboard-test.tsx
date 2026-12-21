@@ -57,6 +57,7 @@ const issues = (facets: Record<string, Array<{ count: number; val: string }>>, e
 });
 
 beforeEach(() => {
+  window.localStorage.clear();
   jest.mocked(getProjectIssues).mockResolvedValue({
     projects: [
       {
@@ -104,7 +105,8 @@ beforeEach(() => {
     totals: {
       fixed: 40,
       fixedWithinSla: 30,
-      medianTimeToFixMs: 10 * DAY,
+      averageTimeToFixMs: 10 * DAY,
+      medianTimeToFixMs: 15 * DAY,
       open: 25,
       openPastSla: 4,
     },
@@ -114,7 +116,8 @@ beforeEach(() => {
       complete: true,
       fixed: 20,
       fixedWithinSla: 10,
-      medianTimeToFixMs: 20 * DAY,
+      averageTimeToFixMs: 20 * DAY,
+      medianTimeToFixMs: 25 * DAY,
     },
     severities: [
       {
@@ -122,13 +125,22 @@ beforeEach(() => {
         slaDays: 30,
         fixed: 40,
         fixedWithinSla: 30,
-        medianTimeToFixMs: 10 * DAY,
+        averageTimeToFixMs: 10 * DAY,
+        medianTimeToFixMs: 12 * DAY,
         open: 25,
         openPastSla: 4,
         oldestOpenAgeMs: 90 * DAY,
       },
     ],
-    timeline: [{ date: '2026-09-28', fixed: 40, fixedWithinSla: 30, medianTimeToFixMs: 10 * DAY }],
+    timeline: [
+      {
+        date: '2026-09-28',
+        fixed: 40,
+        fixedWithinSla: 30,
+        averageTimeToFixMs: 10 * DAY,
+        medianTimeToFixMs: 8 * DAY,
+      },
+    ],
   });
   jest.mocked(searchIssues).mockImplementation(((query: Record<string, string>) => {
     switch (query.facets) {
@@ -209,7 +221,9 @@ it('breaks findings down by severity, then by type, and the other way round', as
     }),
   ).toBeInTheDocument();
 
-  await user.click(screen.getByRole('radio', { name: 'analytics.governance.security.by_type.short' }));
+  await user.click(
+    screen.getByRole('radio', { name: 'analytics.governance.security.by_type.short' }),
+  );
   await user.click(screen.getByRole('button', { name: /^issue\.type\.SECURITY_HOTSPOT\.plural/ }));
   expect(
     screen.getByRole('heading', {
@@ -302,4 +316,43 @@ it('explains how each security figure is calculated, with the SLA of each severi
   expect(screen.getByText('analytics.security.sla.info')).toBeInTheDocument();
   // the severities table shows the same SLA: the popover adds one more
   expect(screen.getAllByText('analytics.brief.days.30')).toHaveLength(2);
+});
+
+it('saves an SLA and reloads remediation with those days', async () => {
+  const user = userEvent.setup();
+  renderComponent(<QualityDashboard organization="my-org" period={30} />);
+
+  await user.click(await screen.findByRole('button', { name: 'analytics.security.edit_sla' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(
+    within(dialog).getByRole('heading', { name: 'analytics.security.configure_sla' }),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByText('analytics.security.configure_sla.description'),
+  ).toBeInTheDocument();
+
+  const blocker = within(dialog).getByRole('spinbutton', { name: 'severity_impact.BLOCKER' });
+  await user.clear(blocker);
+  await user.type(blocker, '9');
+  await user.click(within(dialog).getByRole('button', { name: 'analytics.security.reset_sla' }));
+  expect(blocker).toHaveValue(30);
+
+  await user.clear(blocker);
+  await user.type(blocker, '14');
+  await user.click(within(dialog).getByRole('button', { name: 'save' }));
+
+  expect(getSecurityRemediation).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      organization: 'my-org',
+      slaDays: { BLOCKER: 14, HIGH: 30, MEDIUM: 90, LOW: 180, INFO: 365 },
+    }),
+  );
+  expect(JSON.parse(localStorage.getItem('analytics.slaDays.my-org') ?? '')).toEqual({
+    BLOCKER: 14,
+    HIGH: 30,
+    MEDIUM: 90,
+    LOW: 180,
+    INFO: 365,
+  });
+  localStorage.removeItem('analytics.slaDays.my-org');
 });

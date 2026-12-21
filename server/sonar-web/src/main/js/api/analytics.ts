@@ -18,13 +18,20 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { getJSON } from '~sonar-aligned/helpers/request';
 import { format, subDays } from 'date-fns';
+import { getJSON } from '~sonar-aligned/helpers/request';
 import { parseDate } from '../helpers/dates';
 import { postJSON } from '../helpers/request';
 import { RawIssuesResponse } from '../types/issues';
 import { TaskStatuses } from '../types/tasks';
 import { searchIssues } from './issues';
+import {
+  SECURITY_REMEDIATION_SLA_DAYS,
+  formatSlaDaysParam,
+  readStoredSlaDays,
+} from './securitySla';
+
+export { SECURITY_REMEDIATION_SLA_DAYS };
 
 /*
  * The organization-wide reads are heavy on a large organization (they walk every issue or every analysis), and several
@@ -250,6 +257,8 @@ export function getProjectQualityGates(
 }
 
 export interface RemediationFixes {
+  /** Arithmetic mean of the fix durations. Missing when nothing was fixed. */
+  averageTimeToFixMs?: number;
   fixed: number;
   fixedWithinSla: number;
   /** Missing when nothing was fixed. */
@@ -260,7 +269,11 @@ export interface SecurityRemediation {
   /** Fixes before this day are incomplete: closed issues are deleted after retentionDays. */
   completeFrom: string;
   period: OrganizationActivity['period'];
-  previous: RemediationFixes & { complete: boolean; from: string; to: string };
+  previous: RemediationFixes & {
+    complete: boolean;
+    from: string;
+    to: string;
+  };
   retentionDays: number;
   severities: Array<
     RemediationFixes & {
@@ -272,20 +285,8 @@ export interface SecurityRemediation {
     }
   >;
   timeline: Array<RemediationFixes & { date: string }>;
-  totals: RemediationFixes & { averageTimeToFixMs?: number; open: number; openPastSla: number };
+  totals: RemediationFixes & { open: number; openPastSla: number };
 }
-
-/**
- * Days to fix an open security-impact issue of each severity: same defaults as
- * SecurityRemediationAggregator on the server. Unknown severities use {@link UNKNOWN_SEVERITY_SLA_DAYS}.
- */
-export const SECURITY_REMEDIATION_SLA_DAYS: Readonly<Record<string, number>> = {
-  BLOCKER: 30,
-  HIGH: 30,
-  MEDIUM: 90,
-  LOW: 180,
-  INFO: 365,
-};
 
 const UNKNOWN_SEVERITY_SLA_DAYS = 365;
 
@@ -295,23 +296,32 @@ export async function getSecurityRemediation(data: {
   organization: string;
   /** Scopes the answer to one project of the organization, by key; every project when absent. */
   project?: string;
+  /**
+   * Days per severity, overriding the defaults. When absent, the SLA saved for the organization is used, and when
+   * that is absent too the server defaults apply. Passed as `BLOCKER:30,HIGH:30,...`.
+   */
+  slaDays?: Record<string, number>;
   timeZone?: string;
   to?: string;
 }): Promise<SecurityRemediation> {
   const url = '/api/analytics/security_remediation';
+  const { slaDays: slaDaysArg, ...request } = data;
   const { organization, project } = data;
+  // an explicit map wins; otherwise the SLA this browser saved for the organization
+  const slaDays = slaDaysArg ?? readStoredSlaDays(organization);
   /*
    * Two parts in parallel: fixes still come from security_remediation (needs close dates and TTF). Open counts come from
    * issues/search facets instead of the costly DB open scan on that same WS — same figures, much faster cold load. Open
-   * does not depend on the period and is cached apart; a change of period reuses it. Read from the cache, open can be up
-   * to a minute older than the fixes.
+   * does not depend on the period and is cached apart; a change of period reuses it, a change of SLA does not. Read from
+   * the cache, open can be up to a minute older than the fixes.
    */
   const [fixes, open] = await Promise.all([
     cachedGet<Omit<SecurityRemediation, 'severities' | 'totals'> & SecurityRemediationPart>(url, {
-      ...data,
+      ...request,
       include: 'fixes',
+      ...(slaDays === undefined ? {} : { slaDays: formatSlaDaysParam(slaDays) }),
     }),
-    getSecurityRemediationOpen({ organization, project }),
+    getSecurityRemediationOpen({ organization, project, slaDays }),
   ]);
   const openBySeverity = new Map(open.severities.map((severity) => [severity.severity, severity]));
   const fixedSeverities = new Set(fixes.severities.map(({ severity }) => severity));
@@ -352,6 +362,8 @@ function facetValues(response: RawIssuesResponse, property: string) {
 function getSecurityRemediationOpen(data: {
   organization: string;
   project?: string;
+  /** Absent when the defaults apply; left out of the cache key so a period change still reuses the open counts. */
+  slaDays?: Record<string, number>;
 }): Promise<SecurityRemediationPart> {
   return cachedPromise(cacheKey('/api/analytics/security_remediation.open', data), () =>
     loadSecurityRemediationOpen(data),
@@ -361,6 +373,7 @@ function getSecurityRemediationOpen(data: {
 async function loadSecurityRemediationOpen(data: {
   organization: string;
   project?: string;
+  slaDays?: Record<string, number>;
 }): Promise<SecurityRemediationPart> {
   const now = new Date();
   const nowMs = now.getTime();
@@ -374,13 +387,18 @@ async function loadSecurityRemediationOpen(data: {
     ps: 1,
   };
 
+  // saved days override the defaults; a severity left out of a partial map keeps its default
+  const slaBySeverity = { ...SECURITY_REMEDIATION_SLA_DAYS, ...data.slaDays };
   // one facets call for open by severity; one per distinct SLA cutoff for past-SLA by severity
   const slaCutoffs = new Map<number, string>();
-  Object.values(SECURITY_REMEDIATION_SLA_DAYS).forEach((days) => {
+  Object.values(slaBySeverity).forEach((days) => {
     slaCutoffs.set(days, format(subDays(now, days), 'yyyy-MM-dd'));
   });
   // unknown severities use the most lenient cutoff (same as the server aggregator's defaultOpenSlaCutoff)
-  slaCutoffs.set(UNKNOWN_SEVERITY_SLA_DAYS, format(subDays(now, UNKNOWN_SEVERITY_SLA_DAYS), 'yyyy-MM-dd'));
+  slaCutoffs.set(
+    UNKNOWN_SEVERITY_SLA_DAYS,
+    format(subDays(now, UNKNOWN_SEVERITY_SLA_DAYS), 'yyyy-MM-dd'),
+  );
 
   const [openResponse, ...pastResponses] = await Promise.all([
     searchIssues({ ...base, facets: 'impactSeverities' }),
@@ -402,8 +420,8 @@ async function loadSecurityRemediationOpen(data: {
 
   // severities of the SLA first (stable order), then any other severity seen among open issues
   const severities = [
-    ...Object.keys(SECURITY_REMEDIATION_SLA_DAYS),
-    ...[...openCounts.keys()].filter((severity) => !(severity in SECURITY_REMEDIATION_SLA_DAYS)),
+    ...Object.keys(slaBySeverity),
+    ...[...openCounts.keys()].filter((severity) => !(severity in slaBySeverity)),
   ];
 
   const oldestAges = await Promise.all(
@@ -429,7 +447,7 @@ async function loadSecurityRemediationOpen(data: {
   let totalOpen = 0;
   let totalPastSla = 0;
   const rows = severities.map((severity) => {
-    const slaDays = SECURITY_REMEDIATION_SLA_DAYS[severity] ?? UNKNOWN_SEVERITY_SLA_DAYS;
+    const slaDays = slaBySeverity[severity] ?? UNKNOWN_SEVERITY_SLA_DAYS;
     const open = openCounts.get(severity) ?? 0;
     const pastSla = pastByDays.get(slaDays)?.get(severity) ?? 0;
     totalOpen += open;
@@ -540,7 +558,7 @@ export interface GovernedException extends AnalyticsIssue {
   comments: number;
   expired: boolean;
   expiresAt?: string;
-  issueStatus: 'ACCEPTED' | 'FALSE_POSITIVE';
+  issueStatus: 'ACCEPTED' | 'FALSE_POSITIVE' | 'EXCEPTION';
   markedAt?: string;
   markedBy?: AnalyticsUser;
   rationale?: {
@@ -599,6 +617,8 @@ export interface AuditChange {
   issueKey: string;
   projectKey: string;
   projectName?: string;
+  /** The issue message, when the issue still has one. */
+  message?: string;
   /** Missing when the rule of the issue no longer exists. */
   rule?: string;
   ruleName?: string;

@@ -164,6 +164,16 @@ export default function QualityDashboard({ organization, period }: Readonly<Prop
   const project = useProjectScope();
   const end = usePeriodEnd();
   const [data, setData] = React.useState<RiskData>();
+
+  const reloadSecurity = (slaDays: Record<string, number>) =>
+    getSecurityRemediation({
+      organization,
+      ...periodRequest(period, end),
+      ...scopeParam(project),
+      slaDays,
+    }).then((security) => {
+      setData((current) => (current === undefined ? current : { ...current, security }));
+    });
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
   const [attempt, retry] = useRetry();
@@ -217,6 +227,7 @@ export default function QualityDashboard({ organization, period }: Readonly<Prop
           <div id={sectionId(AnalyticsSection.Remediation)} />
           <SecurityRemediationPanel
             data={data.security}
+            onSlaSave={reloadSecurity}
             organization={organization}
             weekly={period > 31}
           />

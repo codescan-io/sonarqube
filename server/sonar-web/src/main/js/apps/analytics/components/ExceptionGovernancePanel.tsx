@@ -18,16 +18,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import {
-  IconCalendar,
-  IconCheckCircle,
-  IconError,
-  IconSecurityFinding,
-  IconWarning,
-  Text,
-  TextSize,
-} from '@sonarsource/echoes-react';
+import { IconCheckCircle, IconWarning, Text, TextSize } from '@sonarsource/echoes-react';
 import * as React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ContentCell, Table, TableRow, ToggleButton } from '~design-system';
 import { formatMeasure } from '~sonar-aligned/helpers/measures';
 import { MetricType } from '~sonar-aligned/types/metrics';
@@ -36,7 +29,8 @@ import DateFormatter from '../../../components/intl/DateFormatter';
 import { translate, translateWithParameters } from '../../../helpers/l10n';
 import { exportFileName, fetchAllPages } from '../csv';
 import { exceptionsTable, userLabel } from '../governance';
-import { scopeParam, useProjectScope } from '../projectScope';
+import { scopeParam, useProjectScope, useScopedIssuesUrl } from '../projectScope';
+import { SECTION_FILTERS, getSectionFilters, setSectionFilters } from '../sectionFilters';
 import { useLoaded } from '../useLoaded';
 import ChartCard from './charts/ChartCard';
 import { MAGNITUDE_COLOR, STATUS_COLORS } from './charts/colors';
@@ -47,21 +41,31 @@ import IssueLocationLink from './IssueLocationLink';
 import Pagination, { PAGE_SIZES } from './Pagination';
 import StatTile from './StatTile';
 
-const ALL = 'ACCEPTED,FALSE_POSITIVE';
+const ALL = 'ACCEPTED,FALSE_POSITIVE,EXCEPTION';
+const EXCEPTION_STATUSES = [ALL, 'ACCEPTED', 'FALSE_POSITIVE', 'EXCEPTION'] as const;
 const SOON_DAYS = 30;
-const COLUMNS = ['24%', '18%', '12%', '16%', '20%', '10%'];
+const COLUMNS = ['28%', '18%', '10%', '14%', '20%', '10%'];
+
+function readExceptionStatuses() {
+  const { statuses } = getSectionFilters(SECTION_FILTERS.exceptions, { statuses: ALL });
+  return (EXCEPTION_STATUSES as readonly string[]).includes(statuses) ? statuses : ALL;
+}
 
 /**
- * Exception and false-positive governance: what was accepted or dismissed, by whom, why, and when it expires; and what
- * still waits for a review.
+ * Exception governance: accepted, false-positive and exception findings, by whom, why, and when they expire.
  */
 export default function ExceptionGovernancePanel({
   organization,
 }: Readonly<{ organization: string }>) {
-  const [statuses, setStatuses] = React.useState(ALL);
+  const [statuses, setStatuses] = React.useState(readExceptionStatuses);
+  React.useEffect(() => {
+    setSectionFilters(SECTION_FILTERS.exceptions, { statuses });
+  }, [statuses]);
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState<number>(PAGE_SIZES[0]);
   const project = useProjectScope();
+  const navigate = useNavigate();
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const { data, error, loading, reload } = useLoaded(
     () =>
       getExceptions({
@@ -90,16 +94,19 @@ export default function ExceptionGovernancePanel({
   }
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
   const { summary } = data;
+  const openIssues = (issueStatuses: string) =>
+    navigate(scopedIssuesUrl({ issueStatuses }, organization));
 
   return (
     <section aria-busy={loading} className={loading ? 'sw-opacity-50' : undefined}>
       {error && <PanelError onRetry={reload} retrying={loading} />}
-      <div className="sw-grid sw-grid-cols-3 sm:sw-grid-cols-6 sw-gap-4 sw-mb-6">
+      <div className="sw-grid sw-grid-cols-3 sw-gap-4 sw-mb-6">
         <StatTile
           color={MAGNITUDE_COLOR}
           icon={<IconCheckCircle />}
           info={translate('analytics.governance.exceptions.accepted.info')}
           label={translate('issue.issue_status.ACCEPTED')}
+          onClick={() => openIssues('ACCEPTED')}
         >
           {integer(summary.accepted)}
         </StatTile>
@@ -108,17 +115,9 @@ export default function ExceptionGovernancePanel({
           icon={<IconCheckCircle />}
           info={translate('analytics.governance.exceptions.false_positive.info')}
           label={translate('issue.issue_status.FALSE_POSITIVE')}
+          onClick={() => openIssues('FALSE_POSITIVE')}
         >
           {integer(summary.falsePositive)}
-        </StatTile>
-        <StatTile
-          color={STATUS_COLORS.warning}
-          footnote={translate('analytics.governance.exceptions.without_expiry.footnote')}
-          icon={<IconCalendar />}
-          info={translate('analytics.governance.exceptions.without_expiry.info')}
-          label={translate('analytics.governance.exceptions.without_expiry')}
-        >
-          {integer(summary.withoutExpiry)}
         </StatTile>
         <StatTile
           color={STATUS_COLORS.warning}
@@ -133,23 +132,6 @@ export default function ExceptionGovernancePanel({
           )}
         >
           {integer(summary.expiringSoon)}
-        </StatTile>
-        <StatTile
-          color={STATUS_COLORS.danger}
-          icon={<IconError />}
-          info={translate('analytics.governance.exceptions.expired.info')}
-          label={translate('analytics.governance.exceptions.expired')}
-        >
-          {integer(summary.expired)}
-        </StatTile>
-        <StatTile
-          color={STATUS_COLORS.danger}
-          footnote={translate('analytics.governance.exceptions.awaiting_review.footnote')}
-          icon={<IconSecurityFinding />}
-          info={translate('analytics.governance.exceptions.awaiting_review.info')}
-          label={translate('analytics.governance.exceptions.awaiting_review')}
-        >
-          {integer(summary.hotspotsToReview + summary.expired)}
         </StatTile>
       </div>
 
@@ -171,6 +153,7 @@ export default function ExceptionGovernancePanel({
                     label: translate('issue.issue_status.FALSE_POSITIVE'),
                     value: 'FALSE_POSITIVE',
                   },
+                  { label: translate('issue.issue_status.EXCEPTION'), value: 'EXCEPTION' },
                 ]}
                 value={statuses}
               />
@@ -213,9 +196,9 @@ function ExceptionsTable({ exceptions }: Readonly<{ exceptions: GovernedExceptio
       columnWidths={COLUMNS}
       header={
         <TableRow>
-          <ContentCell>{translate('analytics.governance.issue')}</ContentCell>
+          <ContentCell>{translate('analytics.governance.filename')}</ContentCell>
           <ContentCell>{translate('analytics.quality.rule')}</ContentCell>
-          <ContentCell>{translate('analytics.quality.exception')}</ContentCell>
+          <ContentCell>{translate('analytics.governance.exceptions.status')}</ContentCell>
           <ContentCell>{translate('analytics.governance.exceptions.marked_by')}</ContentCell>
           <ContentCell>{translate('analytics.governance.exceptions.rationale')}</ContentCell>
           <ContentCell>{translate('analytics.quality.expires')}</ContentCell>
@@ -224,7 +207,7 @@ function ExceptionsTable({ exceptions }: Readonly<{ exceptions: GovernedExceptio
     >
       {exceptions.map((exception) => (
         <TableRow key={exception.issueKey}>
-          <ContentCell>
+          <ContentCell className="sw-min-w-0">
             <IssueLocationLink issue={exception} />
           </ContentCell>
           <ContentCell>
@@ -287,12 +270,12 @@ function PanelError(props: Readonly<{ onRetry: () => void; retrying?: boolean }>
   return <LoadError message={translate('analytics.governance.exceptions.load_error')} {...props} />;
 }
 
-/** The six exception tiles and the table, while they load. */
+/** The three exception tiles and the table, while they load. */
 function ExceptionsSkeleton() {
   return (
     <DashboardSkeleton>
-      <div className="sw-grid sw-grid-cols-3 sm:sw-grid-cols-6 sw-gap-4 sw-mb-6">
-        {[0, 1, 2, 3, 4, 5].map((i) => (
+      <div className="sw-grid sw-grid-cols-3 sw-gap-4 sw-mb-6">
+        {[0, 1, 2].map((i) => (
           <SkeletonBlock key={i} style={{ height: 104 }} />
         ))}
       </div>

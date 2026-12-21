@@ -187,7 +187,6 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
     json.name("totals").beginObject();
     if (withFixes) {
       writeFixes(json, totals);
-      json.prop("averageTimeToFixMs", totals.timesToFix().average());
     }
     if (withOpen) {
       json.prop("open", totals.open())
@@ -196,11 +195,12 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
     json.endObject();
 
     if (withFixes) {
+      Fixes previousTotals = aggregator.previousTotals();
       json.name("previous").beginObject()
         .prop("from", previous.from().toString())
         .prop("to", previous.to().toString())
         .prop("complete", !previous.from().isBefore(completeFrom));
-      writeFixes(json, aggregator.previousTotals());
+      writeFixes(json, previousTotals);
       json.endObject();
     }
 
@@ -238,6 +238,7 @@ public class SecurityRemediationAction implements AnalyticsWsAction {
   private static void writeFixes(JsonWriter json, Fixes fixes) {
     json.prop("fixed", fixes.fixed())
       .prop("fixedWithinSla", fixes.fixedWithinSla())
-      .prop("medianTimeToFixMs", fixes.timesToFix().percentile(0.5));
+      .prop("medianTimeToFixMs", fixes.timesToFix().percentile(0.5))
+      .prop("averageTimeToFixMs", fixes.timesToFix().average());
   }
 }

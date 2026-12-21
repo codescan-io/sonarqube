@@ -85,8 +85,8 @@ export default function StatTile(props: Readonly<Props>) {
         })}
       >
         <Badge style={{ backgroundColor: tint(color, 15), color }}>{icon}</Badge>
-        <Text className="sw-truncate" isSubdued>
-          {label}
+        <Text className="sw-min-w-0 sw-whitespace-normal sw-line-clamp-2" isSubdued>
+          <span title={label}>{label}</span>
         </Text>
         {!clickable && infoButton}
       </span>

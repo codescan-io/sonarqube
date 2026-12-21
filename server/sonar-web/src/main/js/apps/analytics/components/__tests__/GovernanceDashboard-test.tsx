@@ -45,10 +45,19 @@ jest.mock('../../../../api/analytics', () => ({
 jest.mock('../../../../api/components', () => ({ searchProjects: jest.fn() }));
 jest.mock('../../../../api/projectActivity', () => ({ getProjectActivity: jest.fn() }));
 
+const mockNavigate = jest.fn();
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useNavigate: () => mockNavigate,
+}));
+
 const period = { from: '2026-08-06', to: '2026-11-03', timeZone: 'UTC', interval: 'week' as const };
 const paging = (total: number) => ({ pageIndex: 1, pageSize: 10, total });
 
 beforeEach(() => {
+  window.localStorage.clear();
+  // jsdom has no canvas; the location link measures text with one. Returning null keeps the full path.
+  jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => null);
   jest.clearAllMocks();
   jest.mocked(searchProjects).mockResolvedValue({
     components: [],
@@ -160,6 +169,7 @@ beforeEach(() => {
         from: 'WONTFIX',
         id: 'C1',
         issueKey: 'ISSUE-2',
+        message: 'Add a Javadoc comment',
         projectKey: 'payments',
         projectName: 'Payments',
         rule: 'apex:ApexDoc',
@@ -205,14 +215,18 @@ it('shows policy and trends, the scan comparison and exception governance', asyn
   expect(screen.getByText('analytics.governance.scan.pick_project')).toBeInTheDocument();
   expect(await screen.findByText('Validated by AppSec')).toBeInTheDocument();
   expect(screen.getByText('Alice Martin (alice)')).toBeInTheDocument();
-  // hotspots to review and expired exceptions
   expect(
     within(
-      screen.getByRole('group', { name: 'analytics.governance.exceptions.awaiting_review' }),
-    ).getByText('9'),
+      screen.getByRole('button', { name: /^issue\.issue_status\.ACCEPTED / }),
+    ).getByText('10'),
+  ).toBeInTheDocument();
+  expect(
+    within(
+      screen.getByRole('button', { name: /^issue\.issue_status\.FALSE_POSITIVE / }),
+    ).getByText('3'),
   ).toBeInTheDocument();
   expect(getExceptions).toHaveBeenCalledWith(
-    expect.objectContaining({ statuses: 'ACCEPTED,FALSE_POSITIVE' }),
+    expect.objectContaining({ statuses: 'ACCEPTED,FALSE_POSITIVE,EXCEPTION' }),
   );
 });
 
@@ -220,11 +234,11 @@ it('keeps accepted issues apart from fixed ones', async () => {
   renderComponent(<GovernanceDashboard organization="org" period={90} />);
 
   const fixed = within(
-    await screen.findByRole('group', { name: 'analytics.governance.compliance.fixed' }),
+    await screen.findByRole('button', { name: /^analytics\.governance\.compliance\.fixed / }),
   );
   expect(fixed.getByText('7')).toBeInTheDocument();
   const dismissed = within(
-    screen.getByRole('group', { name: 'analytics.governance.compliance.dismissed' }),
+    screen.getByRole('button', { name: /^analytics\.governance\.compliance\.dismissed / }),
   );
   expect(dismissed.getByText('1')).toBeInTheDocument();
   expect(
@@ -232,15 +246,67 @@ it('keeps accepted issues apart from fixed ones', async () => {
   ).toBeInTheDocument();
   expect(
     within(
-      screen.getByRole('group', { name: 'analytics.governance.compliance.introduced' }),
+      screen.getByRole('button', { name: /^analytics\.governance\.compliance\.introduced / }),
     ).getByText('analytics.quality.net_down.3'),
   ).toBeInTheDocument();
+});
+
+it('opens the issues behind fixed, introduced and dismissed counts', async () => {
+  const user = userEvent.setup();
+  renderComponent(<GovernanceDashboard organization="org" period={90} />);
+
+  await user.click(
+    await screen.findByRole('button', { name: /^analytics\.governance\.compliance\.fixed / }),
+  );
+  expect(mockNavigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      pathname: '/organizations/org/issues',
+      search: expect.stringContaining('issueStatuses=FIXED'),
+    }),
+  );
+
+  await user.click(
+    screen.getByRole('button', { name: /^analytics\.governance\.compliance\.introduced / }),
+  );
+  expect(mockNavigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      pathname: '/organizations/org/issues',
+      search: expect.stringMatching(/createdAfter=.*createdBefore=/),
+    }),
+  );
+
+  await user.click(
+    screen.getByRole('button', { name: /^analytics\.governance\.compliance\.dismissed / }),
+  );
+  expect(mockNavigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      pathname: '/organizations/org/issues',
+      search: expect.stringContaining('issueStatuses=ACCEPTED%2CFALSE_POSITIVE'),
+    }),
+  );
+
+  await user.click(screen.getByRole('button', { name: /^issue\.issue_status\.ACCEPTED / }));
+  expect(mockNavigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      pathname: '/organizations/org/issues',
+      search: expect.stringContaining('issueStatuses=ACCEPTED'),
+    }),
+  );
+
+  await user.click(screen.getByRole('button', { name: /^issue\.issue_status\.FALSE_POSITIVE / }));
+  expect(mockNavigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      pathname: '/organizations/org/issues',
+      search: expect.stringContaining('issueStatuses=FALSE_POSITIVE'),
+    }),
+  );
 });
 
 it('shows who changed findings and how the custom rules behave', async () => {
   renderComponent(<GovernanceDashboard organization="org" period={90} />);
 
-  expect(await screen.findByText('Document public methods')).toBeInTheDocument();
+  expect(await screen.findByText('Add a Javadoc comment')).toBeInTheDocument();
+  expect(screen.getByText('Document public methods')).toBeInTheDocument();
   expect(screen.getAllByText('analytics.governance.audit.action.REOPENED')).toHaveLength(2);
   // in the table and in the legend of the trend chart
   expect(await screen.findAllByText('No hard-coded IDs')).toHaveLength(2);

@@ -45,14 +45,15 @@ import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.user.UserDto;
 import org.sonar.server.exceptions.BadRequestException;
 
+import static org.sonar.api.issue.Issue.RESOLUTION_EXCEPTION;
 import static org.sonar.api.issue.Issue.RESOLUTION_FALSE_POSITIVE;
 import static org.sonar.api.issue.Issue.RESOLUTION_WONT_FIX;
 import static org.sonar.server.exceptions.BadRequestException.checkRequest;
 import static org.sonar.server.analytics.ws.AnalyticsWsSupport.PARAM_ORGANIZATION;
 
 /**
- * Governance of the accepted and false-positive issues of an organization: who marked each one, why, and when the exception
- * expires; how many there are, how many expired, and how many findings still wait for a review.
+ * Governance of the accepted, false-positive and exception issues of an organization: who marked each one, why, and when the
+ * exception expires; how many there are, how many expired, and how many findings still wait for a review.
  */
 public class ExceptionGovernanceAction implements AnalyticsWsAction {
 
@@ -61,6 +62,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
   static final String PARAM_SOON_DAYS = "soonDays";
   static final String ACCEPTED = "ACCEPTED";
   static final String FALSE_POSITIVE = "FALSE_POSITIVE";
+  static final String EXCEPTION = "EXCEPTION";
   private static final long DAY_MS = 24L * 60 * 60 * 1000;
   private static final long CACHE_TTL_MS = 60L * 1000;
   private static final int CACHE_MAX_ENTRIES = 1000;
@@ -86,7 +88,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
   @Override
   public void define(WebService.NewController controller) {
     WebService.NewAction action = controller.createAction("exceptions")
-      .setDescription("Accepted and false-positive issues of the organization's main branches, the most recently changed first: who " +
+      .setDescription("Accepted, false-positive and exception issues of the organization's main branches, the most recently changed first: who " +
         "marked each one and when, the rationale given (the exception reason, or else the latest comment), and when the exception " +
         "expires. The summary counts them by expiry, and counts the security hotspots still to review.<br/>" +
         AnalyticsJson.PAGING_LIMIT_NOTE +
@@ -98,8 +100,8 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
     AnalyticsWsSupport.defineOrganizationParam(action);
     action.createParam(PARAM_STATUSES)
       .setDescription("Statuses of the issues to list")
-      .setPossibleValues(ACCEPTED, FALSE_POSITIVE)
-      .setDefaultValue(ACCEPTED + "," + FALSE_POSITIVE);
+      .setPossibleValues(ACCEPTED, FALSE_POSITIVE, EXCEPTION)
+      .setDefaultValue(ACCEPTED + "," + FALSE_POSITIVE + "," + EXCEPTION);
     action.createParam(PARAM_PROJECT)
       .setDescription("Key of a project, to list only its issues; the summary then covers only that project too.")
       .setExampleValue("my-project");
@@ -120,7 +122,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
         throw BadRequestException.create("'" + PARAM_SOON_DAYS + "' must be at least 1");
       }
       List<String> resolutions = request.mandatoryParamAsStrings(PARAM_STATUSES).stream()
-        .map(status -> ACCEPTED.equals(status) ? RESOLUTION_WONT_FIX : RESOLUTION_FALSE_POSITIVE)
+        .map(ExceptionGovernanceAction::toResolution)
         .distinct()
         .toList();
       checkRequest(!resolutions.isEmpty(), "'%s' must name at least one status", PARAM_STATUSES);
@@ -174,7 +176,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
       .countExceptionsByExpiryForOrganization(dbSession, organization.getUuid(), projectUuid, now, now + soonDays * DAY_MS)) {
       if (RESOLUTION_WONT_FIX.equals(count.getResolution())) {
         accepted += count.getCount();
-      } else {
+      } else if (RESOLUTION_FALSE_POSITIVE.equals(count.getResolution())) {
         falsePositive += count.getCount();
       }
       byExpiry.merge(count.getGroupKey(), count.getCount(), Long::sum);
@@ -213,6 +215,20 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
     return histories;
   }
 
+  /** UI status to the resolution stored on the issue. */
+  private static String toResolution(String status) {
+    return switch (status) {
+      case ACCEPTED -> RESOLUTION_WONT_FIX;
+      case FALSE_POSITIVE -> RESOLUTION_FALSE_POSITIVE;
+      case EXCEPTION -> RESOLUTION_EXCEPTION;
+      default -> status;
+    };
+  }
+
+  private static boolean isGovernedResolution(String resolution) {
+    return RESOLUTION_WONT_FIX.equals(resolution) || RESOLUTION_FALSE_POSITIVE.equals(resolution) || RESOLUTION_EXCEPTION.equals(resolution);
+  }
+
   private static long changedAt(IssueChangeDto change) {
     Long date = change.getIssueChangeCreationDate();
     if (date != null) {
@@ -238,7 +254,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
         case IssueChangeDto.TYPE_FIELD_CHANGE -> {
           FieldDiffs.Diff<?> diff = FieldDiffs.parse(change.getChangeData()).get("resolution");
           Object newValue = diff == null ? null : diff.newValue();
-          if (newValue != null && (RESOLUTION_WONT_FIX.equals(newValue.toString()) || RESOLUTION_FALSE_POSITIVE.equals(newValue.toString()))) {
+          if (newValue != null && isGovernedResolution(newValue.toString())) {
             marked = change;
           }
         }

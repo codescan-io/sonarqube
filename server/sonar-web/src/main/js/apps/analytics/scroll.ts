@@ -52,9 +52,14 @@ export function sectionScrollOffset() {
 }
 
 /** Scrolls an element to just below the sticky header, rather than to the top of the window behind it. */
-export function scrollBelowHeader(element: HTMLElement) {
+export function scrollBelowHeader(element: HTMLElement, smooth = true) {
   element.style.scrollMarginTop = `${sectionScrollOffset()}px`;
-  element.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  element.scrollIntoView?.({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+}
+
+/** Stops an in-flight smooth scroll so the user can take over without the page fighting them. */
+export function cancelSmoothScroll() {
+  window.scrollTo(window.scrollX, window.scrollY);
 }
 
 /**
@@ -69,7 +74,9 @@ export function useStickyTop() {
     let frame: number | undefined;
     const update = () => {
       frame = undefined;
-      setTop(stickyOffset());
+      const next = stickyOffset();
+      // Ignore sub-pixel header jitter: rewriting sticky `top` on every scroll frame makes the bar bounce.
+      setTop((current) => (Math.abs(current - next) < 1 ? current : next));
     };
     // measured at most once a frame, however many scroll events arrive in it
     const schedule = () => {

@@ -122,18 +122,18 @@ class SecurityRemediationActionIT {
         "period": {"from": "2026-10-01", "to": "2026-10-14", "timeZone": "UTC", "interval": "week"},
         "retentionDays": 30,
         "completeFrom": "2026-09-14",
-        "totals": {"fixed": 3, "fixedWithinSla": 2, "medianTimeToFixMs": 1296000000, "open": 2, "openPastSla": 1},
-        "previous": {"from": "2026-09-17", "to": "2026-09-30", "complete": true, "fixed": 1, "fixedWithinSla": 1, "medianTimeToFixMs": 1641600000},
+        "totals": {"fixed": 3, "fixedWithinSla": 2, "medianTimeToFixMs": 1296000000, "averageTimeToFixMs": 2448000000, "open": 2, "openPastSla": 1},
+        "previous": {"from": "2026-09-17", "to": "2026-09-30", "complete": true, "fixed": 1, "fixedWithinSla": 1, "medianTimeToFixMs": 1641600000, "averageTimeToFixMs": 1641600000},
         "severities": [
           {"severity": "BLOCKER", "slaDays": 30, "fixed": 0, "open": 0},
-          {"severity": "HIGH", "slaDays": 30, "fixed": 2, "fixedWithinSla": 1, "medianTimeToFixMs": 1296000000, "open": 1, "openPastSla": 1, "oldestOpenAgeMs": 6436800000},
-          {"severity": "MEDIUM", "slaDays": 90, "fixed": 1, "fixedWithinSla": 1, "medianTimeToFixMs": 172800000, "open": 0},
+          {"severity": "HIGH", "slaDays": 30, "fixed": 2, "fixedWithinSla": 1, "medianTimeToFixMs": 1296000000, "averageTimeToFixMs": 3585600000, "open": 1, "openPastSla": 1, "oldestOpenAgeMs": 6436800000},
+          {"severity": "MEDIUM", "slaDays": 90, "fixed": 1, "fixedWithinSla": 1, "medianTimeToFixMs": 172800000, "averageTimeToFixMs": 172800000, "open": 0},
           {"severity": "LOW", "slaDays": 180, "fixed": 0, "open": 1, "openPastSla": 0},
           {"severity": "INFO", "slaDays": 365, "fixed": 0, "open": 0}
         ],
         "timeline": [
-          {"date": "2026-10-01", "fixed": 1, "fixedWithinSla": 1, "medianTimeToFixMs": 172800000},
-          {"date": "2026-10-05", "fixed": 2, "fixedWithinSla": 1, "medianTimeToFixMs": 1296000000},
+          {"date": "2026-10-01", "fixed": 1, "fixedWithinSla": 1, "medianTimeToFixMs": 172800000, "averageTimeToFixMs": 172800000},
+          {"date": "2026-10-05", "fixed": 2, "fixedWithinSla": 1, "medianTimeToFixMs": 1296000000, "averageTimeToFixMs": 3585600000},
           {"date": "2026-10-12", "fixed": 0}
         ]
       }
@@ -250,7 +250,7 @@ class SecurityRemediationActionIT {
       {"totals": {"fixed": 2, "open": 2, "openPastSla": 1}}
       """);
     assertJson(call().setParam("project", project.projectKey()).execute().getInput()).isSimilarTo("""
-      {"totals": {"fixed": 1, "fixedWithinSla": 1, "medianTimeToFixMs": 432000000, "open": 1, "openPastSla": 0}}
+      {"totals": {"fixed": 1, "fixedWithinSla": 1, "medianTimeToFixMs": 432000000, "averageTimeToFixMs": 432000000, "open": 1, "openPastSla": 0}}
       """);
   }
 

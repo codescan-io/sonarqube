@@ -21,8 +21,22 @@
 import { IconProject } from '@sonarsource/echoes-react';
 import * as React from 'react';
 import { translate } from '../../../helpers/l10n';
+import { TaskStatuses } from '../../../types/tasks';
+import { useIsReport } from '../report';
+import { SECTION_FILTERS, getSectionFilters, setSectionFilters } from '../sectionFilters';
 import { useOverviewData } from '../useOverviewData';
-import { AnalyticsFilterState, AnalyticsProject, DEFAULT_FILTERS, filterProjects } from '../utils';
+import {
+  AnalysisStatus,
+  AnalyticsFilterState,
+  AnalyticsProject,
+  DEFAULT_FILTERS,
+  DatePreset,
+  ISSUE_TYPES,
+  NO_TASK,
+  RecencyBucket,
+  SEVERITIES,
+  filterProjects,
+} from '../utils';
 import AnalyticsCharts, { ProjectDimension } from './AnalyticsCharts';
 import AnalyticsFilters from './AnalyticsFilters';
 import AnalyticsSummary from './AnalyticsSummary';
@@ -33,6 +47,68 @@ import TeamLeaderboard from './TeamLeaderboard';
 
 interface Props {
   organization: string;
+}
+
+function optionalEnum<T extends string>(values: readonly T[], value: unknown): T | undefined {
+  return typeof value === 'string' && (values as readonly string[]).includes(value)
+    ? (value as T)
+    : undefined;
+}
+
+function readDate(value: unknown): Date | undefined {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? undefined : value;
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? undefined : date;
+  }
+  return undefined;
+}
+
+function readDateRange(value: unknown): AnalyticsFilterState['dateRange'] {
+  if (value === null || typeof value !== 'object') {
+    return {};
+  }
+  const range = value as { from?: unknown; to?: unknown };
+  const from = readDate(range.from);
+  const to = readDate(range.to);
+  return { ...(from ? { from } : {}), ...(to ? { to } : {}) };
+}
+
+/** Project filters remembered in the browser. Dates are stored as strings and read back as dates. */
+function readProjectFilters(): AnalyticsFilterState {
+  const stored = getSectionFilters(SECTION_FILTERS.projects, DEFAULT_FILTERS) as Record<
+    string,
+    unknown
+  >;
+  const dateRange = readDateRange(stored.dateRange);
+  let datePreset = optionalEnum(Object.values(DatePreset), stored.datePreset) ?? DatePreset.AnyTime;
+  if (
+    datePreset === DatePreset.Custom &&
+    dateRange.from === undefined &&
+    dateRange.to === undefined
+  ) {
+    datePreset = DatePreset.AnyTime;
+  }
+  const qualityGate = optionalEnum(Object.values(AnalysisStatus), stored.qualityGate);
+  const recency = optionalEnum(Object.values(RecencyBucket), stored.recency);
+  const severity = optionalEnum(SEVERITIES, stored.severity);
+  const taskStatus = optionalEnum([...Object.values(TaskStatuses), NO_TASK], stored.taskStatus);
+  const type = optionalEnum(ISSUE_TYPES, stored.type);
+  const tag = typeof stored.tag === 'string' && stored.tag !== '' ? stored.tag : undefined;
+
+  return {
+    datePreset,
+    dateRange,
+    projectKey: typeof stored.projectKey === 'string' ? stored.projectKey : null,
+    ...(qualityGate ? { qualityGate } : {}),
+    ...(recency ? { recency } : {}),
+    ...(severity ? { severity } : {}),
+    ...(tag ? { tag } : {}),
+    ...(taskStatus ? { taskStatus } : {}),
+    ...(type ? { type } : {}),
+  };
 }
 
 export default function AnalyticsDashboard({ organization }: Readonly<Props>) {
@@ -50,7 +126,16 @@ export default function AnalyticsDashboard({ organization }: Readonly<Props>) {
     taskStatuses,
     totalProjects,
   } = useOverviewData(organization);
-  const [filters, setFilters] = React.useState<AnalyticsFilterState>(DEFAULT_FILTERS);
+  const isReport = useIsReport();
+  // The report hides the filter bar, so it counts every project and does not overwrite the remembered choice.
+  const [filters, setFilters] = React.useState<AnalyticsFilterState>(() =>
+    isReport ? DEFAULT_FILTERS : readProjectFilters(),
+  );
+  React.useEffect(() => {
+    if (!isReport) {
+      setSectionFilters(SECTION_FILTERS.projects, filters);
+    }
+  }, [filters, isReport]);
   const [scorecard, setScorecard] = React.useState<AnalyticsProject>();
 
   const changeFilters = React.useCallback(

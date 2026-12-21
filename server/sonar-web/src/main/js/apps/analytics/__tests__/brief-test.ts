@@ -44,6 +44,7 @@ const security = (
   completeFrom: '2026-09-14',
   period: { from: '2026-09-15', to: '2026-10-14', timeZone: 'UTC', interval: 'day' },
   previous: {
+    averageTimeToFixMs: 20 * DAY,
     complete: true,
     fixed: 10,
     fixedWithinSla: 5,
@@ -56,6 +57,7 @@ const security = (
   severities: [],
   timeline: [],
   totals: {
+    averageTimeToFixMs: 10 * DAY,
     fixed: 10,
     fixedWithinSla: 8,
     medianTimeToFixMs: 10 * DAY,

@@ -43,6 +43,7 @@ import { AUDIT_SUMMARY_ACTIONS, auditTable, auditUsersTable, userLabel } from '.
 import { usePeriodEnd } from '../period';
 import { scopeParam, useProjectScope } from '../projectScope';
 import { useIsReport } from '../report';
+import { SECTION_FILTERS, getSectionFilters, setSectionFilters } from '../sectionFilters';
 import { periodRequest, useLoaded } from '../useLoaded';
 import ChartCard from './charts/ChartCard';
 import { DashboardSkeleton, LoadError, SkeletonBlock } from './DashboardStates';
@@ -52,6 +53,36 @@ import Pagination, { PAGE_SIZES } from './Pagination';
 
 const ALL_CATEGORIES = 'STATUS,SEVERITY,COMMENT,EXCEPTION_REASON';
 const CATEGORIES = ['STATUS', 'SEVERITY', 'COMMENT', 'EXCEPTION_REASON'];
+
+function readAuditFilters(): { category: string | null; user: string | null } {
+  const stored = getSectionFilters(SECTION_FILTERS.audit, {
+    category: null as string | null,
+    user: null as string | null,
+  });
+  const category =
+    typeof stored.category === 'string' && CATEGORIES.includes(stored.category)
+      ? stored.category
+      : null;
+  const user = typeof stored.user === 'string' && stored.user !== '' ? stored.user : null;
+  return { category, user };
+}
+
+/** Logins that can be picked, analysis excluded. The full list leads; the current result fills any gap. */
+function auditUserOptions(everyone: AuditUserActivity[] | undefined, users: AuditUserActivity[]) {
+  const seen = new Set<string>();
+  const options: Array<{ label: string; value: string }> = [];
+  for (const user of [...(everyone ?? []), ...users]) {
+    if (user.login !== undefined && !seen.has(user.login)) {
+      seen.add(user.login);
+      options.push({
+        label: userLabel({ login: user.login, name: user.name }),
+        value: user.login,
+      });
+    }
+  }
+  return options;
+}
+
 const USERS_SHOWN = 10;
 const CHANGE_COLUMNS = ['13%', '15%', '22%', '28%', '22%'];
 /** Message keys shared by the tables and their CSV export. */
@@ -64,8 +95,18 @@ export default function AuditTrailPanel({
   period,
 }: Readonly<{ organization: string; period: number }>) {
   const isReport = useIsReport();
-  const [category, setCategory] = React.useState<string | null>(null);
-  const [user, setUser] = React.useState<string | null>(null);
+  // The report hides these menus, so it lists every change and does not overwrite the remembered choice.
+  const [category, setCategory] = React.useState<string | null>(() =>
+    isReport ? null : readAuditFilters().category,
+  );
+  const [user, setUser] = React.useState<string | null>(() =>
+    isReport ? null : readAuditFilters().user,
+  );
+  React.useEffect(() => {
+    if (!isReport) {
+      setSectionFilters(SECTION_FILTERS.audit, { category, user });
+    }
+  }, [category, isReport, user]);
   // The page is kept with the request it was picked for: a new request starts on page 1 straight away, with no load of
   // the old page first.
   const [paging, setPaging] = React.useState<{ page: number; request?: AuditRequest }>({ page: 1 });
@@ -174,14 +215,7 @@ export default function AuditTrailPanel({
                 <Select
                   ariaLabel={translate(AUDIT_USER)}
                   className="sw-w-abs-200"
-                  data={(everyone ?? [])
-                    .filter(
-                      (u): u is AuditUserActivity & { login: string } => u.login !== undefined,
-                    )
-                    .map((u) => ({
-                      value: u.login,
-                      label: userLabel({ login: u.login, name: u.name }),
-                    }))}
+                  data={auditUserOptions(everyone, data.users)}
                   isSearchable
                   onChange={setUser}
                   placeholder={translate('analytics.governance.audit.all_users')}
@@ -235,6 +269,7 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
   const isReport = useIsReport();
   const [expanded, setExpanded] = React.useState(false);
   const integer = (value: number) => formatMeasure(value, MetricType.Integer);
+  // Highest total first, as the server returns them. Slicing does not reorder.
   const shown = expanded || isReport ? users : users.slice(0, USERS_SHOWN);
   // Only columns that someone used: Total then equals the sum of what is on screen.
   const columns = AUDIT_SUMMARY_ACTIONS.filter((action) =>
@@ -243,11 +278,7 @@ function UsersTable({ users }: Readonly<{ users: AuditUserActivity[] }>) {
   if (users.length === 0) {
     return <Text isSubdued>{translate('analytics.governance.audit.none')}</Text>;
   }
-  const widths = [
-    '22%',
-    '10%',
-    ...columns.map(() => `${68 / Math.max(columns.length, 1)}%`),
-  ];
+  const widths = ['22%', '10%', ...columns.map(() => `${68 / Math.max(columns.length, 1)}%`)];
   return (
     <>
       {/* fixed layout, as the changes table: a long user name is cut short (whole on hover) rather than widening its
@@ -320,6 +351,7 @@ function actionDetail(change: AuditChange) {
   return change.text;
 }
 
+/** Newest first: the order the server returns, kept as-is. */
 function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
   return (
     // fixed layout: the columns keep their widths, so a long file path is cut short (whole on hover) rather than
@@ -362,8 +394,15 @@ function ChangesTable({ changes }: Readonly<{ changes: AuditChange[] }>) {
                 )}
               </span>
             </ContentCell>
-            <ContentCell>
-              <IssueLocationLink issue={change} />
+            <ContentCell className="sw-min-w-0">
+              <span className="sw-flex sw-flex-col sw-min-w-0">
+                <IssueLocationLink issue={change} />
+                {change.message ? (
+                  <Text className="sw-line-clamp-2" isSubdued size={TextSize.Small}>
+                    {change.message}
+                  </Text>
+                ) : null}
+              </span>
             </ContentCell>
             <ContentCell>
               <span className="sw-min-w-0 sw-break-words">

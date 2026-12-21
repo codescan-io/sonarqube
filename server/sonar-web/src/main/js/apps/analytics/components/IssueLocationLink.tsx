@@ -28,21 +28,25 @@ type IssueRef = {
   issueKey: string;
   line?: number;
   projectKey?: string;
+  projectName?: string;
 };
 
+/** Fallback char budget before the column width is measured. */
+const INITIAL_CHARS = 36;
+
 /**
- * Issue column link: file path with `:L` line when known. Long paths are middle-trimmed to the column width
- * (`codeql-doc-.....api.js:L12`); the full path stays on hover.
+ * Issue column link: `repo/file....name:L12`, sized to the column width. Full label on hover.
  */
 export default function IssueLocationLink({ issue }: Readonly<{ issue: IssueRef }>) {
-  const full = formatIssueLocation(issue.filePath, issue.line, issue.issueKey);
+  const project = issue.projectName ?? issue.projectKey;
+  const full = formatIssueLocation(issue.filePath, issue.line, issue.issueKey, project);
   const path = issue.filePath ?? issue.issueKey;
-  const label = <FittedLocation full={full} line={issue.line} path={path} />;
+  const label = <FittedLocation full={full} line={issue.line} path={path} project={project} />;
 
   if (issue.projectKey) {
     return (
       <LinkStandalone
-        className="sw-block sw-min-w-0"
+        className="sw-block sw-w-full sw-min-w-0"
         title={full}
         to={getComponentIssuesUrl(issue.projectKey, {
           issues: issue.issueKey,
@@ -54,22 +58,30 @@ export default function IssueLocationLink({ issue }: Readonly<{ issue: IssueRef 
     );
   }
   return (
-    <span className="sw-block sw-min-w-0" title={full}>
+    <span className="sw-block sw-w-full sw-min-w-0" title={full}>
       {label}
     </span>
   );
 }
 
+/**
+ * Measures a stable full-width box (not the text itself) so fitting cannot collapse the column,
+ * then middle-trims to that pixel width. No CSS text-overflow — that was stacking a second `...`
+ * and eating `:L`.
+ */
 function FittedLocation({
   full,
   line,
   path,
-}: Readonly<{ full: string; line?: number; path: string }>) {
-  const ref = React.useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = React.useState(full);
+  project,
+}: Readonly<{ full: string; line?: number; path: string; project?: string }>) {
+  const widthRef = React.useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = React.useState(() =>
+    fitIssueLocation(path, line, INITIAL_CHARS, (value) => value.length, project),
+  );
 
   React.useLayoutEffect(() => {
-    const el = ref.current;
+    const el = widthRef.current;
     if (el === null) {
       return undefined;
     }
@@ -87,18 +99,19 @@ function FittedLocation({
       const style = getComputedStyle(el);
       context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`.trim();
       const measure = (value: string) => context.measureText(value).width;
-      setShown(fitIssueLocation(path, line, width, measure));
+      // Leave a couple of pixels so the label does not flush against the next column.
+      setShown(fitIssueLocation(path, line, Math.max(0, width - 2), measure, project));
     };
 
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [full, line, path]);
+  }, [full, line, path, project]);
 
   return (
-    <span className="sw-block sw-w-full sw-overflow-hidden sw-whitespace-nowrap" ref={ref}>
-      {shown}
+    <span className="sw-block sw-w-full sw-min-w-0" ref={widthRef}>
+      <span className="sw-block sw-overflow-hidden sw-whitespace-nowrap">{shown}</span>
     </span>
   );
 }

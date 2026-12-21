@@ -15,7 +15,8 @@
       "ruleName": "Null pointer dereferences should be avoided",
       "projectKey": "payments",
       "projectName": "Payments",
-      "filePath": "force-app/main/default/classes/Invoice.cls"
+      "filePath": "force-app/main/default/classes/Invoice.cls",
+      "message": "Possible null pointer dereference"
     },
     {
       "id": "AZK4f1nM3vNDy5aD9Y2b",
@@ -30,7 +31,8 @@
       "ruleName": "Public methods should be documented",
       "projectKey": "payments",
       "projectName": "Payments",
-      "filePath": "force-app/main/default/classes/Invoice.cls"
+      "filePath": "force-app/main/default/classes/Invoice.cls",
+      "message": "Document this public method"
     },
     {
       "id": "AZK4f1nM3vNDy5aD9Y2c",
@@ -45,7 +47,8 @@
       "ruleName": "Public methods should be documented",
       "projectKey": "payments",
       "projectName": "Payments",
-      "filePath": "force-app/main/default/classes/Invoice.cls"
+      "filePath": "force-app/main/default/classes/Invoice.cls",
+      "message": "Document this public method"
     }
   ],
   "users": [

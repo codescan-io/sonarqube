@@ -1389,7 +1389,7 @@
           and p.uuid = #{projectUuid,jdbcType=VARCHAR}
         </if>
         and i.issue_type &lt;&gt; 4
-        and i.resolution in ('WONTFIX', 'FALSE-POSITIVE')
+        and i.resolution in ('WONTFIX', 'FALSE-POSITIVE', 'EXCEPTION')
     ) t
     group by t.resolution, t.expiry
   </select>

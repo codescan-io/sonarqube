@@ -81,10 +81,7 @@ interface NavGroup {
 const NAV_GROUPS: NavGroup[] = [
   {
     icon: IconOverview,
-    items: [
-      { key: 'summary', tab: AnalyticsTab.Summary },
-      { key: 'projects', tab: AnalyticsTab.Projects },
-    ],
+    items: [{ key: 'summary', tab: AnalyticsTab.Summary }],
     key: 'dashboard',
   },
   {
@@ -241,6 +238,9 @@ function useClearStaleSidebarFocus(current: NavItem | undefined) {
   }, [current]);
 }
 
+/** Tabs shown in the side panel. Projects lives on the summary, and stays a tab only for the full PDF. */
+const SIDEBAR_TABS = ANALYTICS_TABS.filter((value) => value !== AnalyticsTab.Projects);
+
 /** The minimized panel: one icon button per tab. */
 function CollapsedNav({
   onNavigate,
@@ -248,7 +248,7 @@ function CollapsedNav({
 }: Readonly<{ onNavigate: Props['onNavigate']; tab: AnalyticsTab }>) {
   return (
     <nav aria-label={translate('analytics.page')} className="sw-flex sw-flex-col sw-gap-2">
-      {ANALYTICS_TABS.map((value) => {
+      {SIDEBAR_TABS.map((value) => {
         const label = translate('analytics.tab', value);
         const isCurrent = value === tab;
         return (
