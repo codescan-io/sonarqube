@@ -235,7 +235,6 @@ export default class IssueHeader extends React.PureComponent<Props, State> {
             togglePopup={this.handleIssuePopupToggle}
             canSetTags={canSetTags}
             showTags
-            showSonarLintBadge
           />
         </div>
         <IssueHeaderSide
