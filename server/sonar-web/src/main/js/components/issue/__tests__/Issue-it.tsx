@@ -87,11 +87,11 @@ describe('rendering', () => {
     expect(screen.getByText('ESLINT')).toBeInTheDocument();
   });
 
-  it('should render the SonarLint icon correctly', async () => {
+  it('should not render the quick fix badge even when a quick fix is available', () => {
     renderIssue({ issue: mockIssue(false, { quickFixAvailable: true }) });
-    await expect(
-      screen.getByText('issue.quick_fix_available_with_sonarlint_no_link'),
-    ).toHaveATooltipWithContent('issue.quick_fix_available_with_sonarlint');
+    expect(
+      screen.queryByText('issue.quick_fix_available_with_sonarlint_no_link'),
+    ).not.toBeInTheDocument();
   });
 
   it('should render correctly with a checkbox', async () => {
