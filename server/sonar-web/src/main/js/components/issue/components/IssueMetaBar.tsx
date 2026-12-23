@@ -33,7 +33,6 @@ import { WorkspaceContext } from '../../workspace/context';
 import IssuePrioritized from './IssuePrioritized';
 import IssueSeverity from './IssueSeverity';
 import IssueType from './IssueType';
-import SonarLintBadge from './SonarLintBadge';
 
 interface Props {
   issue: Issue;
@@ -64,15 +63,6 @@ export default function IssueMetaBar(props: Readonly<Props>) {
             L{issue.line}
           </IssueMetaListItem>
 
-          <SeparatorCircleIcon aria-hidden as="li" />
-        </>
-      )}
-
-      {issue.quickFixAvailable && (
-        <>
-          <li className={issueMetaListItemClassNames}>
-            <SonarLintBadge compact />
-          </li>
           <SeparatorCircleIcon aria-hidden as="li" />
         </>
       )}
