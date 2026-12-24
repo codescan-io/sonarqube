@@ -20,6 +20,7 @@
 package org.sonar.db.issue;
 
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.sonar.api.issue.IssueStatus;
@@ -27,6 +28,7 @@ import org.sonar.api.utils.System2;
 import org.sonar.db.DbTester;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.sonar.db.issue.RetainFixtures.retainedBranches;
 import static org.sonar.db.issue.RetainFixtures.retainedCommentUuids;
@@ -80,6 +82,27 @@ class RetainedIssueDaoIT {
     db.getSession().commit();
 
     assertThat(retainedIssueKeys(db)).containsExactly("STILL-FIXED");
+  }
+
+  /** The count the usage log takes before the delete is the rows the delete then drops, never the keys it was given. */
+  @Test
+  void countRetainedIssuesToDelete_isTheRowsTheDeleteDrops() {
+    RetainFixtures.retainedBranch(db, "branch-1", "project-1", "main", "BRANCH");
+    RetainFixtures.closedIssue(db, "STILL-FIXED", "branch-1", "file-1", 1, 5_000L);
+    RetainFixtures.issue(db, "REOPENED-1", "branch-1", "file-1", 1);
+    RetainFixtures.issue(db, "REOPENED-2", "branch-1", "file-1", 1);
+    retained("branch-1", "STILL-FIXED", IssueStatus.FIXED);
+    retained("branch-1", "REOPENED-1", IssueStatus.FIXED);
+    retained("branch-1", "REOPENED-2", IssueStatus.FIXED);
+    List<String> keys = List.of("STILL-FIXED", "REOPENED-1", "REOPENED-2", "NEVER-RETAINED");
+
+    Map<String, Long> counted = underTest.countRetainedIssuesToDelete(db.getSession(), IssueStatus.FIXED, keys);
+    int before = retainedIssueKeys(db).size();
+    underTest.deleteRetainedIssues(db.getSession(), IssueStatus.FIXED, keys);
+    db.getSession().commit();
+
+    assertThat(counted).containsOnly(entry("branch-1", 2L));
+    assertThat(before - retainedIssueKeys(db).size()).isEqualTo(2);
   }
 
   /** Only comments are copied, only for issues retained on that branch, and copying twice adds nothing. */

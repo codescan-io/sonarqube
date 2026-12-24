@@ -25,13 +25,21 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import javax.annotation.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.sonar.api.utils.System2;
 import org.sonar.db.DbSession;
+import org.sonar.db.issue.RetainBranchContextDto;
+import org.sonar.db.issue.RetainFixedEvent;
+import org.sonar.db.issue.RetainFixedLogFields;
+import org.sonar.db.issue.RetainedIssueCountsDto;
 import org.sonar.db.issue.RetainedIssueDao;
 
 import static org.sonar.db.DatabaseUtils.executeLargeInputs;
 
 class PurgeCommands {
+
+  private static final Logger LOG = LoggerFactory.getLogger(PurgeCommands.class);
 
   private static final int MAX_SNAPSHOTS_PER_QUERY = 1000;
   private static final int MAX_RESOURCES_PER_QUERY = 1000;
@@ -177,6 +185,47 @@ class PurgeCommands {
     profiler.stop();
 
     session.commit();
+    logIssuesOfRemovedFiles(rootComponentUuid, closedComponentUuids, closedAt);
+  }
+
+  /** The usage log line of the issues the purge just retained, read once they are committed. See CSN-466. */
+  private void logIssuesOfRemovedFiles(String branchUuid, Collection<String> closedComponentUuids, long closedAt) {
+    if (closedComponentUuids.isEmpty()) {
+      return;
+    }
+    logAfterCommit(() -> retainedIssueDao.selectBranchContext(session, branchUuid)
+      .filter(RetainBranchContextDto::isRetainEnabled)
+      .ifPresent(branch -> {
+        long retained = retainedIssueDao.countIssuesFixedAt(session, branchUuid, closedAt);
+        if (retained > 0) {
+          RetainFixedLogFields.of(RetainFixedEvent.FILES_REMOVED, branch).issues(retained).log();
+        }
+      }));
+  }
+
+  /** The usage log line of the retained issues a deleted branch leaves behind, read once its deletion is committed. */
+  private void logIssuesOfDeletedBranch(String branchUuid) {
+    logAfterCommit(() -> retainedIssueDao.selectBranchContext(session, branchUuid).ifPresent(branch -> {
+      RetainedIssueCountsDto counts = retainedIssueDao.countIssues(session, branchUuid);
+      RetainFixedLogFields.of(RetainFixedEvent.BRANCH_DELETED, branch)
+        .issues(counts.getIssues())
+        .put(RetainFixedLogFields.FIXED_BY_USER, Long.toString(counts.getFixedByUser()))
+        .put(RetainFixedLogFields.FIXED_BY_ANALYSIS, Long.toString(counts.getIssues() - counts.getFixedByUser()))
+        .log();
+    }));
+  }
+
+  /**
+   * Writes a usage log line. Its reads run after the commit, so a failure costs the line only, never the purge; the
+   * rollback ends the transaction a failed read leaves aborted.
+   */
+  private void logAfterCommit(Runnable usageLog) {
+    try {
+      usageLog.run();
+    } catch (RuntimeException e) {
+      session.rollback();
+      LOG.warn("Could not log the retained Fixed issues", e);
+    }
   }
 
   private void deleteAnalysisDuplications(List<List<String>> snapshotUuidsPartitions) {
@@ -236,6 +285,7 @@ class PurgeCommands {
     retainedIssueDao.copyAssignedDatesOfBranch(session, branchUuid);
     retainedIssueDao.markBranchDeleted(session, branchUuid, system2.now());
     session.commit();
+    logIssuesOfDeletedBranch(branchUuid);
     profiler.stop();
   }
 
