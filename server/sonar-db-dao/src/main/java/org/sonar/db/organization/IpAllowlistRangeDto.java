@@ -23,8 +23,10 @@ import javax.annotation.CheckForNull;
 
 public class IpAllowlistRangeDto {
   private String organizationUuid;
+  private String organizationKey;
   private boolean appliesToAdmins;
   private boolean allowsMcp;
+  private String rangeUuid;
   private String cidr;
 
   public String getOrganizationUuid() {
@@ -33,6 +35,15 @@ public class IpAllowlistRangeDto {
 
   public IpAllowlistRangeDto setOrganizationUuid(String organizationUuid) {
     this.organizationUuid = organizationUuid;
+    return this;
+  }
+
+  public String getOrganizationKey() {
+    return organizationKey;
+  }
+
+  public IpAllowlistRangeDto setOrganizationKey(String organizationKey) {
+    this.organizationKey = organizationKey;
     return this;
   }
 
@@ -52,6 +63,17 @@ public class IpAllowlistRangeDto {
 
   public IpAllowlistRangeDto setAllowsMcp(boolean allowsMcp) {
     this.allowsMcp = allowsMcp;
+    return this;
+  }
+
+  /** Null when the allowlist is on but the organization has no range. */
+  @CheckForNull
+  public String getRangeUuid() {
+    return rangeUuid;
+  }
+
+  public IpAllowlistRangeDto setRangeUuid(String rangeUuid) {
+    this.rangeUuid = rangeUuid;
     return this;
   }
 

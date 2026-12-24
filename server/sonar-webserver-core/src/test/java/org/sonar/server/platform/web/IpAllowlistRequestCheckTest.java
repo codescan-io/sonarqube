@@ -93,7 +93,7 @@ public class IpAllowlistRequestCheckTest {
       .hasMessage("Access to organization 'acme' through the hosted MCP server is blocked by its IP allowlist.")
       .hasMessageContaining(IpAllowlistBlockedException.MESSAGE_MARKER)
       .hasMessageNotContaining(OUTSIDE_IP);
-    verify(ipAccess).logBlocked("acme", "hosted-mcp", userSession.getUuid());
+    verify(ipAccess).logHostedMcpBlocked("acme", userSession.getUuid());
   }
 
   @Test
@@ -104,7 +104,7 @@ public class IpAllowlistRequestCheckTest {
     assertThatThrownBy(() -> underTest.checkOrganizationUuid("org-1"))
       .isInstanceOf(IpAllowlistBlockedException.class)
       .hasMessage("Access to organization 'acme' through the hosted MCP server is blocked by its IP allowlist.");
-    verify(ipAccess).logBlocked("acme", "hosted-mcp", userSession.getUuid());
+    verify(ipAccess).logHostedMcpBlocked("acme", userSession.getUuid());
   }
 
   @Test

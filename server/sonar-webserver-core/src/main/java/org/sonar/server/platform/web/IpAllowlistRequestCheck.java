@@ -40,8 +40,6 @@ import org.sonar.server.user.UserSession;
 @ServerSide
 public class IpAllowlistRequestCheck {
 
-  /** Logged in place of the address for a hosted MCP request, whose address is the hosted server's own. */
-
   private final DbClient dbClient;
   private final UserSession userSession;
   private final OrganizationIpAccess ipAccess;
@@ -112,7 +110,7 @@ public class IpAllowlistRequestCheck {
 
   private void refuse(OrganizationDto organization) {
     if (userSession.isHostedMcpRequest()) {
-      ipAccess.logBlocked(organization.getKey(), OrganizationIpAccess.HOSTED_MCP_LOGGED_ADDRESS, userSession.getUuid());
+      ipAccess.logHostedMcpBlocked(organization.getKey(), userSession.getUuid());
       throw IpAllowlistBlockedException.forHostedMcp(organization.getKey());
     }
     String clientIp = userSession.getClientIp();
