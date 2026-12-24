@@ -29,11 +29,13 @@ import org.sonar.api.issue.impact.Severity;
 import org.sonar.api.issue.impact.SoftwareQuality;
 import org.sonar.api.rules.CleanCodeAttribute;
 import org.sonar.api.rules.RuleType;
+import org.sonar.api.testfixtures.log.LogTester;
 import org.sonar.api.utils.DateUtils;
 import org.sonar.api.utils.Duration;
 import org.sonar.api.utils.System2;
 import org.sonar.core.issue.DefaultIssue;
 import org.sonar.core.issue.DefaultIssueComment;
+import org.sonar.core.issue.IssueChangeContext;
 import org.sonar.core.util.SequenceUuidFactory;
 import org.sonar.db.DbClient;
 import org.sonar.db.DbTester;
@@ -41,7 +43,9 @@ import org.sonar.db.component.ComponentDto;
 import org.sonar.db.issue.IssueDto;
 import org.sonar.db.rule.RuleDto;
 import org.sonar.server.issue.index.IssueIndexer;
+import org.sonar.server.issue.retain.IssueResolutionListener;
 import org.sonar.server.issue.retain.IssueResolutionListeners;
+import org.sonar.server.issue.retain.RetainIssueResolutionListener;
 import org.sonar.server.rule.DefaultRuleFinder;
 import org.sonar.server.rule.RuleDescriptionFormatter;
 
@@ -60,6 +64,9 @@ public class WebIssueStorageIT {
 
   @org.junit.Rule
   public DbTester db = DbTester.create(system2);
+
+  @org.junit.Rule
+  public LogTester logTester = new LogTester();
 
   private final DbClient dbClient = db.getDbClient();
   private final IssueIndexer issueIndexer = mock(IssueIndexer.class);
@@ -84,6 +91,40 @@ public class WebIssueStorageIT {
     String projectUuid = underTest.project(db.getSession(), new DefaultIssue().setProjectUuid(project.uuid())).uuid();
 
     assertThat(projectUuid).isEqualTo(project.uuid());
+  }
+
+  /** One user marks an issue Fixed, then reopens it: one usage line each, naming the user. */
+  @Test
+  public void save_logsRetainedIssuesTheUserFixedAndReopened() {
+    RuleDto rule = db.rules().insert();
+    ComponentDto project = db.components().insertPrivateProject().getMainBranchComponent();
+    ComponentDto file = db.components().insertComponent(newFileDto(project));
+    String organizationUuid = "org-" + System.nanoTime();
+    db.executeInsert("organizations", "uuid", organizationUuid, "kee", "key-" + organizationUuid, "name", "name-" + organizationUuid,
+      "default_quality_gate_uuid", "qg-1", "new_project_private", true, "subscription", "FREE", "created_at", 1L, "updated_at", 1L,
+      "retain_issue_history_enabled", true);
+    db.executeUpdateSql("update projects set organization_uuid = '" + organizationUuid + "'");
+    IssueDto dto = db.issues().insert(rule, project, file, i -> i.setStatus("OPEN").setResolution(null).setType(RuleType.BUG));
+    WebIssueStorage storage = new WebIssueStorage(system2, dbClient, new DefaultRuleFinder(dbClient, mock(RuleDescriptionFormatter.class)),
+      issueIndexer, new SequenceUuidFactory(),
+      new IssueResolutionListeners(new IssueResolutionListener[] {new RetainIssueResolutionListener(dbClient)}));
+    IssueChangeContext user = issueChangeContextByUserBuilder(new Date(), "user-1").build();
+
+    DefaultIssue fixed = dto.toDefaultIssue().setNew(false);
+    fixed.setFieldChange(user, "status", "OPEN", "RESOLVED");
+    fixed.setFieldChange(user, "resolution", null, "FIXED");
+    storage.save(db.getSession(), singletonList(fixed.setStatus("RESOLVED").setResolution("FIXED")));
+    DefaultIssue reopened = dto.toDefaultIssue().setNew(false);
+    reopened.setFieldChange(user, "status", "RESOLVED", "REOPENED");
+    reopened.setFieldChange(user, "resolution", "FIXED", null);
+    storage.save(db.getSession(), singletonList(reopened.setStatus("REOPENED").setResolution(null)));
+
+    assertThat(logTester.logs().stream().filter(line -> line.startsWith("RETAIN_FIXED_")).toList())
+      .satisfiesExactly(
+        line -> assertThat(line).startsWith("RETAIN_FIXED_BY_USER: issues a user marked as Fixed retained, organization=")
+          .endsWith(", branch=" + project.uuid() + ", branchType=BRANCH, user=user-1, issues=1"),
+        line -> assertThat(line).startsWith("RETAIN_FIXED_REOPENED: retained issues reopened, organization=")
+          .endsWith(", branch=" + project.uuid() + ", branchType=BRANCH, by=user, user=user-1, setting=on, issues=1"));
   }
 
   @Test

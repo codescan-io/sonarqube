@@ -31,6 +31,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.sonar.api.issue.IssueStatus;
+import org.sonar.api.testfixtures.log.LogTester;
 import org.sonar.api.utils.System2;
 import org.sonar.ce.task.projectanalysis.analysis.AnalysisMetadataHolder;
 import org.sonar.ce.task.projectanalysis.issue.AdHocRuleCreator;
@@ -87,6 +88,9 @@ public class PersistIssuesStepRetainIT {
   @Rule
   public PeriodHolderRule periodHolder = new PeriodHolderRule();
 
+  @Rule
+  public LogTester logTester = new LogTester();
+
   private final System2 system2 = mock(System2.class);
   private final DbSession session = db.getSession();
   private ProtoIssueCache protoIssueCache;
@@ -120,6 +124,10 @@ public class PersistIssuesStepRetainIT {
     analyse(issues, i -> i == 10 || i == 600 || i == 1_100);
 
     assertThat(retainedKeys()).containsExactlyInAnyOrder(issues.get(10).getKey(), issues.get(600).getKey(), issues.get(1_100).getKey());
+    assertThat(usageLines()).as("one line for the analysis, not one per batch").hasSize(1);
+    assertThat(usageLines().get(0)).startsWith("RETAIN_FIXED_BY_ANALYSIS: fixed issues retained by the analysis, organization=")
+      .endsWith(", branch=" + project.uuid() + ", branchType=BRANCH, issues=3")
+      .doesNotContain("null");
   }
 
   /** More Fixed changes than one write takes: written once full, and the rest before the commit. */
@@ -131,6 +139,7 @@ public class PersistIssuesStepRetainIT {
     analyse(issues, i -> true);
 
     assertThat(retainedKeys()).hasSize(700);
+    assertThat(usageLines()).singleElement().asString().startsWith("RETAIN_FIXED_BY_ANALYSIS: ").endsWith(", issues=700");
   }
 
   @Test
@@ -141,6 +150,7 @@ public class PersistIssuesStepRetainIT {
     analyse(issues, i -> true);
 
     assertThat(retainedKeys()).isEmpty();
+    assertThat(usageLines()).isEmpty();
   }
 
   /** A user-resolved issue that the analysis then closes stays Fixed: no row, even one it never had. */
@@ -229,6 +239,22 @@ public class PersistIssuesStepRetainIT {
     underTest.execute(new TestComputationStepContext());
 
     assertThat(retainedKeys()).isEmpty();
+    assertThat(usageLines()).singleElement().asString().startsWith("RETAIN_FIXED_REOPENED: retained issues reopened, organization=")
+      .endsWith(", branchType=BRANCH, by=analysis, setting=off, issues=1");
+  }
+
+  /** Only issues that were retained count as reopened. */
+  @Test
+  public void logsNothing_whenAReopenedIssueWasNeverRetained() {
+    setRetain(true);
+    IssueDto issue = db.issues().insert(rule, project, file, i -> i.setStatus(STATUS_CLOSED).setResolution(RESOLUTION_FIXED)
+      .setIssueCloseDate(new Date(NOW - 10_000L)).setCreatedAt(NOW - 1_000_000_000L).setUpdatedAt(NOW - 1_000_000_000L));
+
+    CacheAppender appender = protoIssueCache.newAppender();
+    appender.append(changeStatus(issue.toDefaultIssue(), STATUS_CLOSED, STATUS_REOPENED, RESOLUTION_FIXED, null)).close();
+    underTest.execute(new TestComputationStepContext());
+
+    assertThat(usageLines()).isEmpty();
   }
 
   /**
@@ -245,6 +271,7 @@ public class PersistIssuesStepRetainIT {
 
     Set<String> heldForFirstBatch = issues.subList(0, 300).stream().map(IssueDto::getKey).collect(Collectors.toSet());
     assertThat(retainedKeys()).isEqualTo(heldForFirstBatch);
+    assertThat(usageLines()).singleElement().asString().startsWith("RETAIN_FIXED_BY_ANALYSIS: ").endsWith(", issues=300");
   }
 
   /**
@@ -297,10 +324,13 @@ public class PersistIssuesStepRetainIT {
     }
   }
 
-  /** The setting is read through the project's organization, which the component fixtures leave unset. */
+  /** The setting is read through the project's organization, which the component fixtures neither create nor set. */
   private void setRetain(boolean enabled) {
-    db.executeUpdateSql("update organizations set retain_issue_history_enabled = " + enabled);
-    db.executeUpdateSql("update projects set organization_uuid = (select min(uuid) from organizations)");
+    String organizationUuid = "org-" + System.nanoTime();
+    db.executeInsert("organizations", "uuid", organizationUuid, "kee", "key-" + organizationUuid, "name", "name-" + organizationUuid,
+      "default_quality_gate_uuid", "qg-1", "new_project_private", true, "subscription", "FREE", "created_at", 1L, "updated_at", 1L,
+      "retain_issue_history_enabled", enabled);
+    db.executeUpdateSql("update projects set organization_uuid = '" + organizationUuid + "'");
   }
 
   private List<IssueDto> insertOpenIssues(int count) {
@@ -337,6 +367,10 @@ public class PersistIssuesStepRetainIT {
 
   private static IssueChangeContext context() {
     return IssueChangeContext.issueChangeContextByScanBuilder(new Date(NOW)).build();
+  }
+
+  private List<String> usageLines() {
+    return logTester.logs().stream().filter(line -> line.startsWith("RETAIN_FIXED_")).toList();
   }
 
   private Set<String> retainedKeys() {

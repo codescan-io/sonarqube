@@ -37,6 +37,7 @@ public class RetainBranchContextDto {
 
   private String branchUuid;
   private String projectUuid;
+  private String organizationKey;
   private String branchKey;
   private BranchType branchType;
   private byte[] pullRequestBinary;
@@ -64,6 +65,15 @@ public class RetainBranchContextDto {
 
   public RetainBranchContextDto setProjectUuid(String projectUuid) {
     this.projectUuid = projectUuid;
+    return this;
+  }
+
+  public String getOrganizationKey() {
+    return organizationKey;
+  }
+
+  public RetainBranchContextDto setOrganizationKey(String organizationKey) {
+    this.organizationKey = organizationKey;
     return this;
   }
 

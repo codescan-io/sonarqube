@@ -30,6 +30,8 @@ import org.sonar.core.issue.DefaultIssue;
 import org.sonar.db.DbClient;
 import org.sonar.db.DbSession;
 import org.sonar.db.issue.RetainBranchContextDto;
+import org.sonar.db.issue.RetainFixedEvent;
+import org.sonar.db.issue.RetainFixedLogFields;
 import org.sonar.db.issue.RetainedIssueDao;
 
 import static java.util.stream.Collectors.groupingBy;
@@ -115,12 +117,47 @@ public class RetainIssueResolutionListener implements IssueResolutionListener {
   }
 
   private void writeLeftFixed(DbSession dbSession, RetainBuffer retain) {
+    countReopened(dbSession, retain);
     retainedIssueDao.deleteRetainedIssues(dbSession, IssueStatus.FIXED, retain.leftFixed);
     retain.leftFixed.clear();
   }
 
+  /**
+   * For the usage log: the retained rows the delete is about to drop, per branch, and each such branch's names, which a
+   * branch that only has reopened issues was not read for. See CSN-466.
+   */
+  private void countReopened(DbSession dbSession, RetainBuffer retain) {
+    if (retain.leftFixed.isEmpty()) {
+      return;
+    }
+    retainedIssueDao.countRetainedIssuesToDelete(dbSession, IssueStatus.FIXED, retain.leftFixed).forEach((branchUuid, reopened) -> {
+      retain.reopenedByBranch.merge(branchUuid, reopened, Long::sum);
+      retain.loggedBranches.computeIfAbsent(branchUuid, b -> retainedIssueDao.selectBranchContext(dbSession, b));
+    });
+  }
+
+  /** Per branch, one usage line for the issues retained and one for those reopened, once they are committed. See CSN-466. */
+  @Override
+  public void onCommitted(Buffer buffer) {
+    RetainBuffer retain = (RetainBuffer) buffer;
+    boolean byUser = retain.statusMarkedByUuid != null;
+    retain.fixedByBranch.forEach((branchUuid, fixed) -> retain.retainEnabledByBranch.getOrDefault(branchUuid, Optional.empty())
+      .ifPresent(branch -> RetainFixedLogFields.of(byUser ? RetainFixedEvent.BY_USER : RetainFixedEvent.BY_ANALYSIS, branch)
+        .user(retain.statusMarkedByUuid)
+        .issues(fixed)
+        .log()));
+    retain.reopenedByBranch.forEach((branchUuid, reopened) -> retain.loggedBranches.getOrDefault(branchUuid, Optional.empty())
+      .ifPresent(branch -> RetainFixedLogFields.of(RetainFixedEvent.REOPENED, branch)
+        .by(byUser)
+        .user(retain.statusMarkedByUuid)
+        .setting(branch.isRetainEnabled())
+        .issues(reopened)
+        .log()));
+  }
+
   /** One insert per branch: an analysis is one branch, a user change nearly always is. */
   private void writeEnteredFixed(DbSession dbSession, RetainBuffer retain) {
+    retain.enteredFixed.forEach(issue -> retain.fixedByBranch.merge(issue.branchUuid(), 1L, Long::sum));
     retain.enteredFixed.stream()
       .collect(groupingBy(EnteredFixed::branchUuid, LinkedHashMap::new, mapping(EnteredFixed::issueKey, toList())))
       .forEach((branchUuid, keys) ->
@@ -143,6 +180,10 @@ public class RetainIssueResolutionListener implements IssueResolutionListener {
     private final List<String> statusChanged = new ArrayList<>();
     /** Empty for a branch whose organization does not retain. */
     private final Map<String, Optional<RetainBranchContextDto>> retainEnabledByBranch = new HashMap<>();
+    /** For the usage log, see CSN-466. */
+    private final Map<String, Long> fixedByBranch = new HashMap<>();
+    private final Map<String, Long> reopenedByBranch = new HashMap<>();
+    private final Map<String, Optional<RetainBranchContextDto>> loggedBranches = new HashMap<>();
     /** The caller's user, null for the analysis. */
     private String statusMarkedByUuid;
     private long now;

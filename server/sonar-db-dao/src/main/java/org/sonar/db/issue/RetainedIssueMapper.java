@@ -20,6 +20,7 @@
 package org.sonar.db.issue;
 
 import java.util.Collection;
+import java.util.List;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nullable;
 import org.apache.ibatis.annotations.Param;
@@ -30,6 +31,13 @@ public interface RetainedIssueMapper {
   RetainBranchContextDto selectBranchContextByBranchUuid(@Param("branchUuid") String branchUuid);
 
   boolean hasRetainedIssuesOfBranch(@Param("branchUuid") String branchUuid);
+
+  /** @param statusChangedAt only the issues that became Fixed at that time */
+  RetainedIssueCountsDto countIssuesOfBranch(@Param("branchUuid") String branchUuid, @Nullable @Param("statusChangedAt") Long statusChangedAt);
+
+  /** Per branch. */
+  List<RetainedIssueCountsDto> countRetainedIssuesToDelete(@Param("retainedStatus") String retainedStatus,
+    @Param("issueKeys") Collection<String> issueKeys);
 
   void deleteBranch(@Param("branchUuid") String branchUuid);
 

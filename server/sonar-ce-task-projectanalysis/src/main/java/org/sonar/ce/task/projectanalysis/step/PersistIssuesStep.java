@@ -147,6 +147,7 @@ public class PersistIssuesStep implements ComputationStep {
     persistNewCodeIssuesToMigrate(statistics, newCodeIssuesToMigrate, issueDao, dbSession);
     resolutionBatch.flush();
     flushSession(dbSession);
+    resolutionBatch.committed();
   }
 
   private void persistNewIssues(IssueStatistics statistics, List<DefaultIssue> addedIssues,
@@ -237,6 +238,7 @@ public class PersistIssuesStep implements ComputationStep {
       try (DbSession flushSession = dbClient.openSession(false)) {
         resolutionBatch.forceFlush(flushSession);
         flushSession.commit();
+        resolutionBatch.committed();
       }
     } catch (RuntimeException e) {
       LOGGER.warn("Fixed issues saved before the failure may not be retained", e);
