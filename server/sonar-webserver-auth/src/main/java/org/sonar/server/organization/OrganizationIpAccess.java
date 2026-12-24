@@ -40,6 +40,7 @@ import javax.annotation.Nullable;
 import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.sonar.api.server.ServerSide;
 import org.sonar.api.utils.System2;
 import org.sonar.db.DbClient;
@@ -102,6 +103,14 @@ public class OrganizationIpAccess {
   private static final int MAX_LOGGED_VALUE_LENGTH = 100;
 
   private static final Logger LOG = LoggerFactory.getLogger(OrganizationIpAccess.class);
+  /** What a caller passes as the address of a request through our hosted MCP server, which carries our server's address. */
+  public static final String HOSTED_MCP_LOGGED_ADDRESS = "hosted-mcp";
+  // Log field names shared with codescanng's IpAllowlistLogFields, for one dashboard over both apps.
+  static final String LOG_FIELD_EVENT = "ipAllowlist.event";
+  static final String LOG_FIELD_ORGANIZATION = "ipAllowlist.organization";
+  static final String LOG_FIELD_USER = "ipAllowlist.user";
+  static final String LOG_FIELD_CLIENT_IP = "ipAllowlist.clientIp";
+  private static final List<String> LOG_FIELDS = List.of(LOG_FIELD_EVENT, LOG_FIELD_ORGANIZATION, LOG_FIELD_USER, LOG_FIELD_CLIENT_IP);
 
   private final DbClient dbClient;
   private final LongSupplier clock;
@@ -271,12 +280,29 @@ public class OrganizationIpAccess {
   }
 
   /**
-   * Same line as codescanng's IpAllowlistGuard, so one log search finds blocks from both apps.
+   * Same line and log fields as codescanng's IpAllowlistGuard, so one log search or dashboard covers blocks from both
+   * apps. Logs the user's uuid, never the login: logins are often e-mail addresses.
    */
-  public void logBlocked(@Nullable String organizationKey, @Nullable String clientIp, @Nullable String login) {
-    if (shouldLogBlock(organizationKey, clientIp)) {
+  public void logBlocked(@Nullable String organizationKey, @Nullable String clientIp, @Nullable String userUuid) {
+    if (!shouldLogBlock(organizationKey, clientIp)) {
+      return;
+    }
+    boolean hostedMcp = HOSTED_MCP_LOGGED_ADDRESS.equals(clientIp);
+    putLogField(LOG_FIELD_EVENT, hostedMcp ? "hosted_mcp_request_blocked" : "request_blocked");
+    putLogField(LOG_FIELD_ORGANIZATION, organizationKey);
+    putLogField(LOG_FIELD_USER, userUuid);
+    putLogField(LOG_FIELD_CLIENT_IP, hostedMcp ? null : clientIp);
+    try {
       LOG.warn("Request blocked by IP allowlist: organization={}, ip={}, user={}", printable(organizationKey), printable(clientIp),
-        login != null ? printable(login) : "anonymous");
+        userUuid != null ? printable(userUuid) : "anonymous");
+    } finally {
+      LOG_FIELDS.forEach(MDC::remove);
+    }
+  }
+
+  private static void putLogField(String key, @Nullable String value) {
+    if (value != null) {
+      MDC.put(key, printable(value));
     }
   }
 

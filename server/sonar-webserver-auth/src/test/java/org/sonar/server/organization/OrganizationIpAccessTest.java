@@ -703,12 +703,12 @@ public class OrganizationIpAccessTest {
   public void logBlocked_writes_the_same_line_as_codescanng() {
     logTester.clear();
 
-    underTest.logBlocked("acme", "192.0.2.1", "jdoe");
-    underTest.logBlocked("acme", "192.0.2.1", "jdoe");
+    underTest.logBlocked("acme", "192.0.2.1", "user-uuid-1");
+    underTest.logBlocked("acme", "192.0.2.1", "user-uuid-1");
     underTest.logBlocked("acme", "198.51.100.1", null);
 
     assertThat(logTester.logs(Level.WARN)).containsExactly(
-      "Request blocked by IP allowlist: organization=acme, ip=192.0.2.1, user=jdoe",
+      "Request blocked by IP allowlist: organization=acme, ip=192.0.2.1, user=user-uuid-1",
       "Request blocked by IP allowlist: organization=acme, ip=198.51.100.1, user=anonymous");
   }
 
@@ -716,7 +716,7 @@ public class OrganizationIpAccessTest {
   public void logBlocked_cannot_be_used_to_forge_log_lines() {
     logTester.clear();
 
-    underTest.logBlocked("acme", "1.2.3.4\nERROR forged", "jdoe");
+    underTest.logBlocked("acme", "1.2.3.4\nERROR forged", "user-uuid-1");
 
     assertThat(logTester.logs(Level.WARN)).hasSize(1);
     assertThat(logTester.logs(Level.WARN).get(0)).doesNotContain("\n");

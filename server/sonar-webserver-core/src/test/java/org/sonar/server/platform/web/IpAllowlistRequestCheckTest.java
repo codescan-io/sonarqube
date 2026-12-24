@@ -76,7 +76,7 @@ public class IpAllowlistRequestCheckTest {
     assertThatThrownBy(() -> underTest.checkOrganizationKey("acme"))
       .isInstanceOf(IpAllowlistBlockedException.class)
       .hasMessage("Access to organization 'acme' is blocked by its IP allowlist. Your IP address is 192.0.2.1.");
-    verify(ipAccess).logBlocked("acme", OUTSIDE_IP, "jdoe");
+    verify(ipAccess).logBlocked("acme", OUTSIDE_IP, userSession.getUuid());
   }
 
   /**
@@ -93,7 +93,7 @@ public class IpAllowlistRequestCheckTest {
       .hasMessage("Access to organization 'acme' through the hosted MCP server is blocked by its IP allowlist.")
       .hasMessageContaining(IpAllowlistBlockedException.MESSAGE_MARKER)
       .hasMessageNotContaining(OUTSIDE_IP);
-    verify(ipAccess).logBlocked("acme", "hosted-mcp", "jdoe");
+    verify(ipAccess).logBlocked("acme", "hosted-mcp", userSession.getUuid());
   }
 
   @Test
@@ -104,7 +104,7 @@ public class IpAllowlistRequestCheckTest {
     assertThatThrownBy(() -> underTest.checkOrganizationUuid("org-1"))
       .isInstanceOf(IpAllowlistBlockedException.class)
       .hasMessage("Access to organization 'acme' through the hosted MCP server is blocked by its IP allowlist.");
-    verify(ipAccess).logBlocked("acme", "hosted-mcp", "jdoe");
+    verify(ipAccess).logBlocked("acme", "hosted-mcp", userSession.getUuid());
   }
 
   @Test
@@ -131,7 +131,7 @@ public class IpAllowlistRequestCheckTest {
     assertThatThrownBy(() -> underTest.checkOrganizationUuid("org-1"))
       .isInstanceOf(IpAllowlistBlockedException.class)
       .hasMessage("Access to organization 'acme' is blocked by its IP allowlist. Your IP address is 192.0.2.1.");
-    verify(ipAccess).logBlocked("acme", OUTSIDE_IP, "jdoe");
+    verify(ipAccess).logBlocked("acme", OUTSIDE_IP, userSession.getUuid());
   }
 
   @Test
@@ -159,7 +159,7 @@ public class IpAllowlistRequestCheckTest {
     assertThatThrownBy(() -> underTest.checkOrganizationKey("acme"))
       .isInstanceOf(IpAllowlistBlockedException.class)
       .hasMessage("Access to organization 'acme' is blocked by its IP allowlist. Your IP address is unknown.");
-    verify(ipAccess).logBlocked("acme", null, "jdoe");
+    verify(ipAccess).logBlocked("acme", null, userSession.getUuid());
   }
 
   @Test
