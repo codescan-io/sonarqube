@@ -6,8 +6,10 @@
   <select id="selectEnabledRanges" resultType="org.sonar.db.organization.IpAllowlistRangeDto" timeout="5">
     select
       org.uuid as "organizationUuid",
+      org.kee as "organizationKey",
       org.ip_allowlist_applies_to_admins as "appliesToAdmins",
       org.ip_allowlist_allows_mcp as "allowsMcp",
+      r.uuid as "rangeUuid",
       r.cidr as "cidr"
     from organizations org
     left join cs_ip_allowlist_range r on r.organization_uuid = org.uuid

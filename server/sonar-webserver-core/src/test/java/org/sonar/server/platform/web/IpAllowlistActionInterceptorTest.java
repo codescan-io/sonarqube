@@ -100,7 +100,7 @@ public class IpAllowlistActionInterceptorTest {
 
     assertThat(response.status()).isEqualTo(403);
     assertThat(body(response)).isEqualTo(ACME_BLOCKED_BODY);
-    verify(ipAccess).logBlocked("acme", OUTSIDE_IP, "jdoe");
+    verify(ipAccess).logBlocked("acme", OUTSIDE_IP, userSession.getUuid());
   }
 
   @DataProvider

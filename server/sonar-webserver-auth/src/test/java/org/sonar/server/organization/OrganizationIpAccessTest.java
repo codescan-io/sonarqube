@@ -19,7 +19,11 @@
  */
 package org.sonar.server.organization;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -38,6 +42,8 @@ import javax.annotation.Nullable;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.slf4j.event.Level;
 import org.sonar.api.impl.utils.TestSystem2;
 import org.sonar.api.testfixtures.log.LogTester;
@@ -215,7 +221,7 @@ public class OrganizationIpAccessTest {
   @Test
   public void unparseable_stored_range_is_skipped_without_throwing() {
     when(dao.selectEnabledRanges(any())).thenReturn(List.of(
-      range("org-mixed", false, "not-an-ip"),
+      range("org-mixed", false, "not-an-ip").setOrganizationKey("mixed").setRangeUuid("r-bad"),
       range("org-mixed", false, "203.0.113.0/24"),
       range("org-mixed", false, "203.0.113.77/24"),
       range("org-only-bad", false, "example.com/24"),
@@ -227,13 +233,33 @@ public class OrganizationIpAccessTest {
     // nothing valid is left, so the list lets nobody in: skipping never widens access
     assertThat(access.isBlocked("org-only-bad", "203.0.113.9", () -> false)).isTrue();
     assertThat(access.isBlocked("org-ok", "198.51.100.5", () -> false)).isFalse();
-    assertThat(logTester.logs(Level.WARN)).anyMatch(l -> l.contains("not-an-ip") && l.contains("org-mixed"));
+    assertThat(logTester.logs(Level.WARN)).anyMatch(l -> l.contains("r-bad") && l.contains("organization mixed"));
+    assertThat(logTester.logs(Level.WARN)).noneMatch(l -> l.contains("not-an-ip"));
+  }
+
+  @Test
+  public void unparseable_range_is_logged_with_its_event_and_organization_key() {
+    when(dao.selectEnabledRanges(any())).thenReturn(List.of(
+      range("org-mixed", false, "not-an-ip").setOrganizationKey("mixed").setRangeUuid("r-bad")));
+    OrganizationIpAccess access = access(settings);
+
+    List<ILoggingEvent> lines = captureLog(() -> access.isBlocked("org-mixed", "203.0.113.9", () -> false));
+
+    assertThat(lines).singleElement().satisfies(line -> {
+      assertThat(line.getMDCPropertyMap())
+        .containsEntry(OrganizationIpAccess.LOG_FIELD_EVENT, "range_unparseable")
+        .containsEntry(OrganizationIpAccess.LOG_FIELD_ORGANIZATION, "mixed")
+        .containsEntry(OrganizationIpAccess.LOG_FIELD_RANGE, "r-bad")
+        .doesNotContainValue("not-an-ip");
+      assertThat(line.getFormattedMessage()).contains("range r-bad of organization mixed").doesNotContain("not-an-ip");
+    });
+    assertNoLogFieldsLeft();
   }
 
   @Test
   public void unparseable_stored_range_is_logged_once_not_on_every_reload() {
     when(dao.selectEnabledRanges(any())).thenReturn(List.of(
-      range("org-mixed", false, "not-an-ip"),
+      range("org-mixed", false, "not-an-ip").setRangeUuid("r-bad"),
       range("org-mixed", false, "203.0.113.0/24")));
     OrganizationIpAccess access = access(settings);
     logTester.clear();
@@ -245,7 +271,7 @@ public class OrganizationIpAccessTest {
     access.isBlocked("org-mixed", "203.0.113.9", () -> false);
 
     verify(dao, times(3)).selectEnabledRanges(any());
-    assertThat(logTester.logs(Level.WARN)).filteredOn(l -> l.contains("not-an-ip")).hasSize(1);
+    assertThat(logTester.logs(Level.WARN)).filteredOn(l -> l.contains("r-bad")).hasSize(1);
   }
 
   @Test
@@ -433,6 +459,20 @@ public class OrganizationIpAccessTest {
       .isInstanceOf(OrganizationIpAccessUnavailableException.class)
       .hasRootCauseMessage("db down");
     assertThatThrownBy(() -> underTest.blockedOrganizationUuids("192.0.2.1")).isInstanceOf(OrganizationIpAccessUnavailableException.class);
+  }
+
+  @Test
+  public void failed_flag_read_is_logged_with_its_event() {
+    setFeatureFlag("false");
+    assertThat(underTest.isBlocked("org-a", "192.0.2.1", () -> false)).isFalse();
+    when(dao.selectGlobalPropertyValues(any(), eq(FEATURE_FLAG))).thenThrow(new IllegalStateException("db down"));
+    clock.set(1_000_000L + OrganizationIpAccess.MAX_STALE_MS);
+
+    List<ILoggingEvent> lines = captureLog(() -> underTest.isBlocked("org-a", "192.0.2.1", () -> false));
+
+    assertThat(lines).singleElement().extracting(ILoggingEvent::getMDCPropertyMap)
+      .isEqualTo(Map.of(OrganizationIpAccess.LOG_FIELD_EVENT, "feature_setting_unreadable"));
+    assertNoLogFieldsLeft();
   }
 
   @Test
@@ -703,20 +743,50 @@ public class OrganizationIpAccessTest {
   public void logBlocked_writes_the_same_line_as_codescanng() {
     logTester.clear();
 
-    underTest.logBlocked("acme", "192.0.2.1", "jdoe");
-    underTest.logBlocked("acme", "192.0.2.1", "jdoe");
+    underTest.logBlocked("acme", "192.0.2.1", "user-uuid-1");
+    underTest.logBlocked("acme", "192.0.2.1", "user-uuid-1");
     underTest.logBlocked("acme", "198.51.100.1", null);
 
     assertThat(logTester.logs(Level.WARN)).containsExactly(
-      "Request blocked by IP allowlist: organization=acme, ip=192.0.2.1, user=jdoe",
+      "Request blocked by IP allowlist: organization=acme, ip=192.0.2.1, user=user-uuid-1",
       "Request blocked by IP allowlist: organization=acme, ip=198.51.100.1, user=anonymous");
+  }
+
+  @Test
+  public void logBlocked_sets_the_event_organization_user_and_address_as_log_fields_and_clears_them() {
+    List<ILoggingEvent> lines = captureLog(() -> underTest.logBlocked("acme", "192.0.2.1", "user-uuid-1"));
+
+    assertThat(lines).singleElement().extracting(ILoggingEvent::getMDCPropertyMap).isEqualTo(Map.of(
+      OrganizationIpAccess.LOG_FIELD_EVENT, "request_blocked",
+      OrganizationIpAccess.LOG_FIELD_ORGANIZATION, "acme",
+      OrganizationIpAccess.LOG_FIELD_USER, "user-uuid-1",
+      OrganizationIpAccess.LOG_FIELD_CLIENT_IP, "192.0.2.1"));
+    assertNoLogFieldsLeft();
+  }
+
+  @Test
+  public void logHostedMcpBlocked_writes_codescanngs_line_without_an_address() {
+    List<ILoggingEvent> lines = captureLog(() -> {
+      underTest.logHostedMcpBlocked("acme", "user-uuid-1");
+      underTest.logHostedMcpBlocked("acme", "user-uuid-2");
+    });
+
+    assertThat(lines).singleElement().satisfies(line -> {
+      assertThat(line.getFormattedMessage())
+        .isEqualTo("Request through the hosted MCP server blocked by IP allowlist: organization=acme, user=user-uuid-1");
+      assertThat(line.getMDCPropertyMap()).isEqualTo(Map.of(
+        OrganizationIpAccess.LOG_FIELD_EVENT, "hosted_mcp_request_blocked",
+        OrganizationIpAccess.LOG_FIELD_ORGANIZATION, "acme",
+        OrganizationIpAccess.LOG_FIELD_USER, "user-uuid-1"));
+    });
+    assertNoLogFieldsLeft();
   }
 
   @Test
   public void logBlocked_cannot_be_used_to_forge_log_lines() {
     logTester.clear();
 
-    underTest.logBlocked("acme", "1.2.3.4\nERROR forged", "jdoe");
+    underTest.logBlocked("acme", "1.2.3.4\nERROR forged", "user-uuid-1");
 
     assertThat(logTester.logs(Level.WARN)).hasSize(1);
     assertThat(logTester.logs(Level.WARN).get(0)).doesNotContain("\n");
@@ -1858,6 +1928,28 @@ public class OrganizationIpAccessTest {
   /** Built as in production, so its ages run on the real steady clock and the wall clock is only {@link #wallClock}. */
   private OrganizationIpAccess productionAccess() {
     return new OrganizationIpAccess(dbClient, wallClock, settings);
+  }
+
+  /** Runs the action with a logback appender on {@link OrganizationIpAccess}'s logger, which keeps each line's MDC. */
+  private static List<ILoggingEvent> captureLog(Runnable action) {
+    Logger logger = (Logger) LoggerFactory.getLogger(OrganizationIpAccess.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      action.run();
+    } finally {
+      logger.detachAppender(appender);
+    }
+    return appender.list;
+  }
+
+  private static void assertNoLogFieldsLeft() {
+    assertThat(MDC.get(OrganizationIpAccess.LOG_FIELD_EVENT)).isNull();
+    assertThat(MDC.get(OrganizationIpAccess.LOG_FIELD_ORGANIZATION)).isNull();
+    assertThat(MDC.get(OrganizationIpAccess.LOG_FIELD_USER)).isNull();
+    assertThat(MDC.get(OrganizationIpAccess.LOG_FIELD_CLIENT_IP)).isNull();
+    assertThat(MDC.get(OrganizationIpAccess.LOG_FIELD_RANGE)).isNull();
   }
 
   private static IpAllowlistRangeDto range(String org, boolean appliesToAdmins, String cidr) {

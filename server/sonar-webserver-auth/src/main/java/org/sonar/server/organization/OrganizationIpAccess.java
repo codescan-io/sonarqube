@@ -40,6 +40,7 @@ import javax.annotation.Nullable;
 import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.sonar.api.server.ServerSide;
 import org.sonar.api.utils.System2;
 import org.sonar.db.DbClient;
@@ -102,6 +103,16 @@ public class OrganizationIpAccess {
   private static final int MAX_LOGGED_VALUE_LENGTH = 100;
 
   private static final Logger LOG = LoggerFactory.getLogger(OrganizationIpAccess.class);
+  /** Throttle key for a request through our hosted MCP server, whose address is always that server's own. */
+  private static final String HOSTED_MCP_LOG_KEY = "hosted-mcp";
+  // Log field names shared with codescanng's IpAllowlistLogFields, for one dashboard over both apps.
+  static final String LOG_FIELD_EVENT = "ipAllowlist.event";
+  static final String LOG_FIELD_ORGANIZATION = "ipAllowlist.organization";
+  static final String LOG_FIELD_USER = "ipAllowlist.user";
+  static final String LOG_FIELD_CLIENT_IP = "ipAllowlist.clientIp";
+  static final String LOG_FIELD_RANGE = "ipAllowlist.range";
+  private static final List<String> LOG_FIELDS = List.of(LOG_FIELD_EVENT, LOG_FIELD_ORGANIZATION, LOG_FIELD_USER, LOG_FIELD_CLIENT_IP,
+    LOG_FIELD_RANGE);
 
   private final DbClient dbClient;
   private final LongSupplier clock;
@@ -271,12 +282,51 @@ public class OrganizationIpAccess {
   }
 
   /**
-   * Same line as codescanng's IpAllowlistGuard, so one log search finds blocks from both apps.
+   * Same message and log fields as codescanng's IpAllowlistGuard writes for a blocked member, so one log search or
+   * dashboard covers blocks from both apps. Logs the user's uuid, never the login: logins are often e-mail addresses.
    */
-  public void logBlocked(@Nullable String organizationKey, @Nullable String clientIp, @Nullable String login) {
-    if (shouldLogBlock(organizationKey, clientIp)) {
+  public void logBlocked(@Nullable String organizationKey, @Nullable String clientIp, @Nullable String userUuid) {
+    if (!shouldLogBlock(organizationKey, clientIp)) {
+      return;
+    }
+    putLogField(LOG_FIELD_EVENT, "request_blocked");
+    putLogField(LOG_FIELD_ORGANIZATION, organizationKey);
+    putLogField(LOG_FIELD_USER, userUuid);
+    putLogField(LOG_FIELD_CLIENT_IP, clientIp);
+    try {
       LOG.warn("Request blocked by IP allowlist: organization={}, ip={}, user={}", printable(organizationKey), printable(clientIp),
-        login != null ? printable(login) : "anonymous");
+        printableUser(userUuid));
+    } finally {
+      LOG_FIELDS.forEach(MDC::remove);
+    }
+  }
+
+  /**
+   * As {@link #logBlocked}, for a request through our hosted MCP server. Its address is always that server's, so it is
+   * not logged, and the line is throttled per organization rather than per address.
+   */
+  public void logHostedMcpBlocked(@Nullable String organizationKey, @Nullable String userUuid) {
+    if (!shouldLogBlock(organizationKey, HOSTED_MCP_LOG_KEY)) {
+      return;
+    }
+    putLogField(LOG_FIELD_EVENT, "hosted_mcp_request_blocked");
+    putLogField(LOG_FIELD_ORGANIZATION, organizationKey);
+    putLogField(LOG_FIELD_USER, userUuid);
+    try {
+      LOG.warn("Request through the hosted MCP server blocked by IP allowlist: organization={}, user={}", printable(organizationKey),
+        printableUser(userUuid));
+    } finally {
+      LOG_FIELDS.forEach(MDC::remove);
+    }
+  }
+
+  private static String printableUser(@Nullable String userUuid) {
+    return userUuid != null ? printable(userUuid) : "anonymous";
+  }
+
+  private static void putLogField(String key, @Nullable String value) {
+    if (value != null) {
+      MDC.put(key, printable(value));
     }
   }
 
@@ -453,7 +503,7 @@ public class OrganizationIpAccess {
           orgRanges.add(IpRangeMatcher.parse(cidr));
         } catch (IllegalArgumentException e) {
           // Skipping keeps the list narrower than intended; it can never let extra addresses in.
-          reportBadRange(row.getOrganizationUuid(), cidr);
+          reportBadRange(row);
         }
       }
     }
@@ -481,7 +531,12 @@ public class OrganizationIpAccess {
     long now = clock.getAsLong();
     long last = lastLoadFailureLogAt.get();
     if (now - last >= BLOCK_LOG_INTERVAL_MS && lastLoadFailureLogAt.compareAndSet(last, now)) {
-      LOG.warn("Cannot read {}, so the IP allowlist stays off as it was when last read", FEATURE_FLAG_PROPERTY, e);
+      putLogField(LOG_FIELD_EVENT, "feature_setting_unreadable");
+      try {
+        LOG.warn("Cannot read {}, so the IP allowlist stays off as it was when last read", FEATURE_FLAG_PROPERTY, e);
+      } finally {
+        LOG_FIELDS.forEach(MDC::remove);
+      }
     }
   }
 
@@ -489,9 +544,19 @@ public class OrganizationIpAccess {
   }
 
   /** The snapshot is reloaded every {@link #SNAPSHOT_TTL_MS}, so a range that stays bad is reported once. */
-  private void reportBadRange(String organizationUuid, String cidr) {
-    if (reportedBadRanges.size() < MAX_REPORTED_BAD_RANGES && reportedBadRanges.add(organizationUuid + '|' + cidr)) {
-      LOG.warn("Ignoring unparseable IP allowlist range '{}' of organization {}", printable(cidr), printable(organizationUuid));
+  /** Named by its uuid, never its text: a rejected entry is usually a near miss of a real address. */
+  private void reportBadRange(IpAllowlistRangeDto row) {
+    if (reportedBadRanges.size() < MAX_REPORTED_BAD_RANGES && reportedBadRanges.add(row.getOrganizationUuid() + '|' + row.getCidr())) {
+      String organization = row.getOrganizationKey() != null ? row.getOrganizationKey() : row.getOrganizationUuid();
+      putLogField(LOG_FIELD_EVENT, "range_unparseable");
+      putLogField(LOG_FIELD_ORGANIZATION, organization);
+      putLogField(LOG_FIELD_RANGE, row.getRangeUuid());
+      try {
+        LOG.warn("Ignoring unparseable IP allowlist range {} of organization {}", printable(String.valueOf(row.getRangeUuid())),
+          printable(organization));
+      } finally {
+        LOG_FIELDS.forEach(MDC::remove);
+      }
     }
   }
 
