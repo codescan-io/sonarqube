@@ -114,6 +114,7 @@ beforeEach(() => {
   jest.mocked(getExceptions).mockResolvedValue({
     summary: {
       accepted: 10,
+      exception: 4,
       expired: 1,
       expiringSoon: 2,
       falsePositive: 3,
@@ -225,6 +226,9 @@ it('shows policy and trends, the scan comparison and exception governance', asyn
       screen.getByRole('button', { name: /^issue\.issue_status\.FALSE_POSITIVE / }),
     ).getByText('3'),
   ).toBeInTheDocument();
+  expect(
+    within(screen.getByRole('button', { name: /^issue\.issue_status\.EXCEPTION / })).getByText('4'),
+  ).toBeInTheDocument();
   expect(getExceptions).toHaveBeenCalledWith(
     expect.objectContaining({ statuses: 'ACCEPTED,FALSE_POSITIVE,EXCEPTION' }),
   );
@@ -286,20 +290,15 @@ it('opens the issues behind fixed, introduced and dismissed counts', async () =>
   );
 
   await user.click(screen.getByRole('button', { name: /^issue\.issue_status\.ACCEPTED / }));
-  expect(mockNavigate).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      pathname: '/organizations/org/issues',
-      search: expect.stringContaining('issueStatuses=ACCEPTED'),
-    }),
-  );
+  expect(getExceptions).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: 'ACCEPTED' }));
 
   await user.click(screen.getByRole('button', { name: /^issue\.issue_status\.FALSE_POSITIVE / }));
-  expect(mockNavigate).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      pathname: '/organizations/org/issues',
-      search: expect.stringContaining('issueStatuses=FALSE_POSITIVE'),
-    }),
+  expect(getExceptions).toHaveBeenLastCalledWith(
+    expect.objectContaining({ statuses: 'FALSE_POSITIVE' }),
   );
+
+  await user.click(screen.getByRole('button', { name: /^issue\.issue_status\.EXCEPTION / }));
+  expect(getExceptions).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: 'EXCEPTION' }));
 });
 
 it('shows who changed findings and how the custom rules behave', async () => {
