@@ -122,7 +122,7 @@ class ExceptionGovernanceActionIT {
 
     assertJson(json).isSimilarTo("""
       {
-        "summary": {"accepted": 3, "falsePositive": 1, "withoutExpiry": 1, "expired": 1, "expiringSoon": 1, "soonDays": 30,
+        "summary": {"accepted": 3, "falsePositive": 1, "exception": 0, "withoutExpiry": 1, "expired": 1, "expiringSoon": 1, "soonDays": 30,
           "hotspotsToReview": 1},
         "paging": {"total": 4}
       }
@@ -170,7 +170,7 @@ class ExceptionGovernanceActionIT {
     String json = call().setParam("statuses", "EXCEPTION").execute().getInput();
 
     assertJson(json).isSimilarTo("""
-      {"summary": {"accepted": 0, "falsePositive": 0, "expiringSoon": 1},
+      {"summary": {"accepted": 0, "falsePositive": 0, "exception": 1, "expiringSoon": 1},
        "paging": {"total": 1},
        "exceptions": [{"issueKey": "%s", "issueStatus": "EXCEPTION", "markedBy": {"login": "alice"}}]}
       """.formatted(markedException.getKey()));

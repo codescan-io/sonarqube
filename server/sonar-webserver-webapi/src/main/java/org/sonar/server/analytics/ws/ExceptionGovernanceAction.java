@@ -171,6 +171,7 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
   private Summary summary(DbSession dbSession, OrganizationDto organization, @Nullable String projectUuid, long now, int soonDays) {
     long accepted = 0;
     long falsePositive = 0;
+    long exception = 0;
     Map<String, Long> byExpiry = new HashMap<>();
     for (IssueGroupCountDto count : dbClient.issueDao()
       .countExceptionsByExpiryForOrganization(dbSession, organization.getUuid(), projectUuid, now, now + soonDays * DAY_MS)) {
@@ -178,20 +179,23 @@ public class ExceptionGovernanceAction implements AnalyticsWsAction {
         accepted += count.getCount();
       } else if (RESOLUTION_FALSE_POSITIVE.equals(count.getResolution())) {
         falsePositive += count.getCount();
+      } else if (RESOLUTION_EXCEPTION.equals(count.getResolution())) {
+        exception += count.getCount();
       }
       byExpiry.merge(count.getGroupKey(), count.getCount(), Long::sum);
     }
-    return new Summary(accepted, falsePositive, byExpiry.getOrDefault("NONE", 0L), byExpiry.getOrDefault("EXPIRED", 0L),
+    return new Summary(accepted, falsePositive, exception, byExpiry.getOrDefault("NONE", 0L), byExpiry.getOrDefault("EXPIRED", 0L),
       byExpiry.getOrDefault("SOON", 0L), soonDays, dbClient.issueDao().countHotspotsToReviewForOrganization(dbSession, organization.getUuid(), projectUuid));
   }
 
-  private record Summary(long accepted, long falsePositive, long withoutExpiry, long expired, long expiringSoon, int soonDays,
+  private record Summary(long accepted, long falsePositive, long exception, long withoutExpiry, long expired, long expiringSoon, int soonDays,
     long hotspotsToReview) {
 
     void write(JsonWriter json) {
       json.name("summary").beginObject()
         .prop("accepted", accepted)
         .prop("falsePositive", falsePositive)
+        .prop("exception", exception)
         .prop("withoutExpiry", withoutExpiry)
         .prop("expired", expired)
         .prop("expiringSoon", expiringSoon)

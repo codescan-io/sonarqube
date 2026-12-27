@@ -571,6 +571,7 @@ export interface GovernedException extends AnalyticsIssue {
 
 export interface ExceptionSummary {
   accepted: number;
+  exception?: number;
   expired: number;
   expiringSoon: number;
   falsePositive: number;
@@ -615,10 +616,10 @@ export interface AuditChange {
   from?: string;
   id: string;
   issueKey: string;
-  projectKey: string;
-  projectName?: string;
   /** The issue message, when the issue still has one. */
   message?: string;
+  projectKey: string;
+  projectName?: string;
   /** Missing when the rule of the issue no longer exists. */
   rule?: string;
   ruleName?: string;

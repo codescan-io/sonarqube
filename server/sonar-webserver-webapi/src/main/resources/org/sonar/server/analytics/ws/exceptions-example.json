@@ -2,6 +2,7 @@
   "summary": {
     "accepted": 412,
     "falsePositive": 138,
+    "exception": 0,
     "withoutExpiry": 301,
     "expired": 7,
     "expiringSoon": 24,

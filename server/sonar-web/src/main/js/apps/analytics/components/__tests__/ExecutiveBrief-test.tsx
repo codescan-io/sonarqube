@@ -76,6 +76,7 @@ beforeEach(() => {
     paging: { pageIndex: 1, pageSize: 1, total: 0 },
     summary: {
       accepted: 40,
+      exception: 0,
       expired: 3,
       expiringSoon: 6,
       falsePositive: 8,
