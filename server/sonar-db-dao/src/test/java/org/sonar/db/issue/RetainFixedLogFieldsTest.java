@@ -22,6 +22,9 @@ package org.sonar.db.issue;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.util.Map;
+import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,7 +59,8 @@ class RetainFixedLogFieldsTest {
     assertThat(appender.list).singleElement().satisfies(event -> {
       assertThat(event.getFormattedMessage()).isEqualTo("RETAIN_FIXED_REOPENED: retained issues reopened, organization=acme, "
         + "project=project-1, branch=branch-1, branchType=PULL_REQUEST, by=user, user=user-1, setting=off, issues=3");
-      assertThat(event.getMDCPropertyMap()).containsOnly(
+      // other code may leave its own fields on the thread, such as a task's uuid: check only ours
+      assertThat(retainFixedFields(event.getMDCPropertyMap())).containsOnly(
         entry("retainFixed.event", "RETAIN_FIXED_REOPENED"),
         entry("retainFixed.organization", "acme"),
         entry("retainFixed.project", "project-1"),
@@ -67,7 +71,13 @@ class RetainFixedLogFieldsTest {
         entry("retainFixed.setting", "off"),
         entry("retainFixed.issues", "3"));
     });
-    assertThat(MDC.getCopyOfContextMap()).as("the fields are removed once the line is written").isNullOrEmpty();
+    assertThat(retainFixedFields(MDC.getCopyOfContextMap())).as("the fields are removed once the line is written").isEmpty();
+  }
+
+  private static Map<String, String> retainFixedFields(@Nullable Map<String, String> mdc) {
+    return mdc == null ? Map.of() : mdc.entrySet().stream()
+      .filter(field -> field.getKey().startsWith("retainFixed."))
+      .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
   /** A field left unset, such as the user of an analysis, is neither written nor printed as null. */
@@ -80,6 +90,22 @@ class RetainFixedLogFieldsTest {
         + "organization=acme, project=project-1, branch=branch-1, branchType=PULL_REQUEST, issues=12");
       assertThat(event.getMDCPropertyMap()).doesNotContainKey("retainFixed.user");
     });
+  }
+
+  /** A field another part of the server left on the thread, such as a task's uuid, is kept and not removed. */
+  @Test
+  void log_leavesOtherFieldsOnTheThread() {
+    MDC.put("ceTaskUuid", "task-1");
+    try {
+      RetainFixedLogFields.of(RetainFixedEvent.BY_ANALYSIS, branch()).issues(1).log();
+
+      assertThat(appender.list).singleElement().satisfies(event -> assertThat(event.getMDCPropertyMap())
+        .containsEntry("ceTaskUuid", "task-1")
+        .containsEntry("retainFixed.event", "RETAIN_FIXED_BY_ANALYSIS"));
+      assertThat(MDC.getCopyOfContextMap()).containsOnly(entry("ceTaskUuid", "task-1"));
+    } finally {
+      MDC.remove("ceTaskUuid");
+    }
   }
 
   /** A value can neither add a field to the message nor start a new line. */
