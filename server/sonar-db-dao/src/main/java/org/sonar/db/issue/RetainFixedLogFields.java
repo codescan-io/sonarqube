@@ -36,19 +36,19 @@ import org.slf4j.MDC;
  */
 public final class RetainFixedLogFields {
 
-  public static final String EVENT = "retainFixed.event";
-  public static final String ORGANIZATION = "retainFixed.organization";
-  public static final String PROJECT = "retainFixed.project";
-  public static final String BRANCH = "retainFixed.branch";
-  public static final String BRANCH_TYPE = "retainFixed.branchType";
-  public static final String USER = "retainFixed.user";
+  public static final String LOG_FIELD_EVENT = "retainFixed.event";
+  public static final String LOG_FIELD_ORGANIZATION = "retainFixed.organization";
+  public static final String LOG_FIELD_PROJECT = "retainFixed.project";
+  public static final String LOG_FIELD_BRANCH = "retainFixed.branch";
+  public static final String LOG_FIELD_BRANCH_TYPE = "retainFixed.branchType";
+  public static final String LOG_FIELD_USER = "retainFixed.user";
   /** {@code analysis} or {@code user}: who reopened the issues. */
-  public static final String BY = "retainFixed.by";
+  public static final String LOG_FIELD_BY = "retainFixed.by";
   /** {@code on} or {@code off}: the organization's setting when the line is written. */
-  public static final String SETTING = "retainFixed.setting";
-  public static final String ISSUES = "retainFixed.issues";
-  public static final String FIXED_BY_USER = "retainFixed.fixedByUser";
-  public static final String FIXED_BY_ANALYSIS = "retainFixed.fixedByAnalysis";
+  public static final String LOG_FIELD_SETTING = "retainFixed.setting";
+  public static final String LOG_FIELD_ISSUES = "retainFixed.issues";
+  public static final String LOG_FIELD_FIXED_BY_USER = "retainFixed.fixedByUser";
+  public static final String LOG_FIELD_FIXED_BY_ANALYSIS = "retainFixed.fixedByAnalysis";
 
   private static final Logger LOG = LoggerFactory.getLogger(RetainFixedLogFields.class);
   private static final String PREFIX = "retainFixed.";
@@ -67,26 +67,26 @@ public final class RetainFixedLogFields {
   /** The organization, project and branch of {@code branch}. */
   public static RetainFixedLogFields of(RetainFixedEvent event, RetainBranchContextDto branch) {
     return of(event)
-      .put(ORGANIZATION, branch.getOrganizationKey())
-      .put(PROJECT, branch.getProjectUuid())
-      .put(BRANCH, branch.getBranchUuid())
-      .put(BRANCH_TYPE, branch.getBranchType() == null ? null : branch.getBranchType().name());
+      .put(LOG_FIELD_ORGANIZATION, branch.getOrganizationKey())
+      .put(LOG_FIELD_PROJECT, branch.getProjectUuid())
+      .put(LOG_FIELD_BRANCH, branch.getBranchUuid())
+      .put(LOG_FIELD_BRANCH_TYPE, branch.getBranchType() == null ? null : branch.getBranchType().name());
   }
 
   public RetainFixedLogFields user(@Nullable String userUuid) {
-    return put(USER, userUuid);
+    return put(LOG_FIELD_USER, userUuid);
   }
 
   public RetainFixedLogFields by(boolean user) {
-    return put(BY, user ? "user" : "analysis");
+    return put(LOG_FIELD_BY, user ? "user" : "analysis");
   }
 
   public RetainFixedLogFields setting(boolean on) {
-    return put(SETTING, on ? "on" : "off");
+    return put(LOG_FIELD_SETTING, on ? "on" : "off");
   }
 
   public RetainFixedLogFields issues(long issues) {
-    return put(ISSUES, Long.toString(issues));
+    return put(LOG_FIELD_ISSUES, Long.toString(issues));
   }
 
   public RetainFixedLogFields put(String field, @Nullable String value) {
@@ -98,12 +98,12 @@ public final class RetainFixedLogFields {
 
   /** At INFO; the MDC fields are removed once the line is written. */
   public void log() {
-    MDC.put(EVENT, event.value());
+    MDC.put(LOG_FIELD_EVENT, event.value());
     fields.forEach(MDC::put);
     try {
       LOG.info("{}", message());
     } finally {
-      MDC.remove(EVENT);
+      MDC.remove(LOG_FIELD_EVENT);
       fields.keySet().forEach(MDC::remove);
     }
   }

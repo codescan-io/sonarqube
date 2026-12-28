@@ -85,7 +85,9 @@ class RetainFixedLogFieldsTest {
   /** A value can neither add a field to the message nor start a new line. */
   @Test
   void log_replacesWhatWouldBreakTheLine() {
-    RetainFixedLogFields.of(RetainFixedEvent.ENABLED).put(RetainFixedLogFields.ORGANIZATION, "my org, issues=99\nERROR forged").log();
+    RetainFixedLogFields.of(RetainFixedEvent.ENABLED)
+      .put(RetainFixedLogFields.LOG_FIELD_ORGANIZATION, "my org, issues=99\nERROR forged")
+      .log();
 
     assertThat(appender.list).singleElement().extracting(ILoggingEvent::getFormattedMessage)
       .isEqualTo("RETAIN_FIXED_ENABLED: retain fixed issues turned on, organization=my_org__issues_99_ERROR_forged");

@@ -20,15 +20,19 @@
 package org.sonar.db.issue;
 
 /**
- * What a retained Fixed issues log line records, written as the {@link RetainFixedLogFields#EVENT} field and at the start
- * of the message, so a dashboard can count each kind. codescanng writes the same names for the events it logs.
+ * What a retained Fixed issues log line records, written as the {@link RetainFixedLogFields#LOG_FIELD_EVENT} field
+ * and at the start of the message, so a dashboard can count each kind. codescanng writes the same names for the events
+ * it logs.
  */
 public enum RetainFixedEvent {
   ENABLED("retain fixed issues turned on"),
   DISABLED("retain fixed issues turned off"),
   BY_ANALYSIS("fixed issues retained by the analysis"),
   BY_USER("issues a user marked as Fixed retained"),
-  /** Retained issues that left Fixed; {@link RetainFixedLogFields#BY} says whether the analysis or a user reopened them. */
+  /**
+   * Retained issues that left Fixed; {@link RetainFixedLogFields#LOG_FIELD_BY} says whether the analysis or a user
+   * reopened them.
+   */
   REOPENED("retained issues reopened"),
   /** Issues closed because the analysis no longer contains their file, retained in the database without being loaded. */
   FILES_REMOVED("issues of removed files retained"),
