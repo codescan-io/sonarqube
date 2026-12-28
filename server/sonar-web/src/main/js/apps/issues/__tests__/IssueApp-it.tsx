@@ -565,7 +565,7 @@ describe('issue app', () => {
     ).toHaveAttribute('aria-current', 'true');
   });
 
-  it('should show sonarlint badge if applicable', async () => {
+  it('should not show the quick fix badge when a quick fix is available', async () => {
     const user = userEvent.setup();
     issuesHandler.setIsAdmin(true);
     renderIssueApp();
@@ -573,8 +573,6 @@ describe('issue app', () => {
     // Select an issue with quick fix available
     await user.click(await ui.issueItemAction7.find(undefined, { timeout: 10_000 }));
 
-    await expect(screen.getByText('issue.quick_fix')).toHaveATooltipWithContent(
-      'issue.quick_fix_available_with_sonarlint',
-    );
+    expect(screen.queryByText('issue.quick_fix')).not.toBeInTheDocument();
   });
 });

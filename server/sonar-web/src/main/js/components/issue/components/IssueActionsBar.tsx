@@ -25,7 +25,6 @@ import AiCodefixBadge from './IssueCodefixStatusBadge';
 import IssueAssign from './IssueAssign';
 import IssueTags from './IssueTags';
 import IssueTransition from './IssueTransition';
-import SonarLintBadge from './SonarLintBadge';
 
 interface Props {
   showAiAssistantBadge?: boolean;
@@ -34,7 +33,6 @@ interface Props {
   issue: Issue;
   onAssign: (login: string) => void;
   onChange: (issue: Issue) => void;
-  showSonarLintBadge?: boolean;
   showTags?: boolean;
   togglePopup: (popup: string, show?: boolean) => void;
 }
@@ -46,7 +44,6 @@ export default function IssueActionsBar(props: Readonly<Props>) {
     onAssign,
     onChange,
     togglePopup,
-    showSonarLintBadge,
     showTags,
     canSetTags,
   } = props;
@@ -93,12 +90,6 @@ export default function IssueActionsBar(props: Readonly<Props>) {
               togglePopup={props.togglePopup}
               tagsToDisplay={1}
             />
-          </li>
-        )}
-
-        {showSonarLintBadge && issue.quickFixAvailable && (
-          <li>
-            <SonarLintBadge />
           </li>
         )}
       </ul>

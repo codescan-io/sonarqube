@@ -88,8 +88,8 @@ it('renders correctly', async () => {
   // Effort
   expect(byText('issue.effort').get()).toBeInTheDocument();
 
-  // SonarLint badge
-  expect(byText('issue.quick_fix').get()).toBeInTheDocument();
+  // Quick fix badge is hidden even when a quick fix is available
+  expect(byText('issue.quick_fix').query()).not.toBeInTheDocument();
 
   // Rule external engine
   expect(byText('eslint').get()).toBeInTheDocument();
@@ -131,10 +131,8 @@ it('renders correctly when some data is not provided', () => {
   // Effort
   expect(byText('issue.effort').query()).not.toBeInTheDocument();
 
-  // SonarLint badge
-  expect(
-    byText('issue.quick_fix_available_with_sonarlint_no_link').query(),
-  ).not.toBeInTheDocument();
+  // Quick fix badge
+  expect(byText('issue.quick_fix').query()).not.toBeInTheDocument();
 
   // Rule external engine
   expect(byText('eslint').query()).not.toBeInTheDocument();
