@@ -93,7 +93,9 @@ const SECTION_WAIT_MS = 10_000;
 /** A section this close to its place below the sticky header is where it should be. */
 const SCROLL_TOLERANCE_PX = 4;
 /** Input showing the user has taken over scrolling, after which the section is no longer followed. */
-const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'touchmove', 'keydown'] as const;
+/** How long a programmatic scroll may keep emitting scroll events before the user is assumed to have taken over. */
+const PROGRAMMATIC_SCROLL_MS = 700;
 
 /** Whether the window is scrolled as far down as it goes, so a section lower down cannot get any higher. */
 function atPageBottom() {
@@ -122,10 +124,22 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
     }
     // A section can render before the panels above it have loaded; when they do, it moves down. So the page is followed
     // until nothing on it is loading, and scrolled again whenever the section has moved away; never once the user
-    // scrolls or interacts, and never past the bottom of the page.
+    // scrolls, and never past the bottom of the page.
     // only what loads on the analytics page counts: a busy element elsewhere does not move the section
-    const settled = () =>
-      (document.getElementById(PAGE_ID)?.querySelector('[aria-busy="true"]') ?? null) === null;
+    const page = document.getElementById(PAGE_ID);
+    const settled = () => (page?.querySelector('[aria-busy="true"]') ?? null) === null;
+    let following = true;
+    let scrollingByUs = false;
+    let releaseTimer: number | undefined;
+
+    const releaseProgrammaticScroll = () => {
+      scrollingByUs = false;
+      if (releaseTimer !== undefined) {
+        window.clearTimeout(releaseTimer);
+        releaseTimer = undefined;
+      }
+    };
+
     const scroll = (smooth: boolean) => {
       const target = document.getElementById(sectionId(section));
       if (target === null) {
@@ -135,19 +149,31 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
       const offset = sectionScrollOffset();
       const reachable = top < offset || !atPageBottom();
       if (Math.abs(top - offset) > SCROLL_TOLERANCE_PX && reachable) {
+        // A smooth scroll still in flight, then an instant correction, is the up-and-down bounce.
+        // Mark the scroll as ours first: cancelSmoothScroll itself emits a scroll event.
+        scrollingByUs = true;
+        cancelSmoothScroll();
         scrollBelowHeader(target, smooth);
+        if (releaseTimer !== undefined) {
+          window.clearTimeout(releaseTimer);
+        }
+        releaseTimer = window.setTimeout(releaseProgrammaticScroll, PROGRAMMATIC_SCROLL_MS);
       }
       return true;
     };
-    if (scroll(true) && settled()) {
+
+    // Instant while panels are still loading: a smooth scroll started now would be interrupted by the next correction.
+    if (scroll(!settled() ? false : true) && settled()) {
       return undefined;
     }
     const observer = new MutationObserver((mutations) => {
+      if (!following) {
+        return;
+      }
       // aria-busy flips while Policy & Trend (and the other panels) reload. That does not move the section, and
       // scrolling on it jumps the page and closes the project menu. Only an added or removed node can move it.
       const layoutChanged = mutations.some((mutation) => mutation.type === 'childList');
       if (layoutChanged) {
-        // Instant: overlapping smooth scrolls while panels load bounce the page up and down.
         scroll(false);
       }
       if (document.getElementById(sectionId(section)) !== null && settled()) {
@@ -157,9 +183,13 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
     const timeout = setTimeout(() => stop(), SECTION_WAIT_MS);
 
     function stop() {
+      following = false;
       observer.disconnect();
       clearTimeout(timeout);
+      releaseProgrammaticScroll();
       USER_SCROLL_EVENTS.forEach((type) => window.removeEventListener(type, onUserScroll));
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('scrollend', releaseProgrammaticScroll);
     }
 
     function onUserScroll() {
@@ -167,10 +197,21 @@ function useScrollToSection(section: AnalyticsSection | undefined, request: numb
       stop();
     }
 
+    function onScroll() {
+      // Scrollbar drags do not emit wheel events. Ignore the scroll events our own correction produces.
+      if (!scrollingByUs) {
+        onUserScroll();
+      }
+    }
+
     USER_SCROLL_EVENTS.forEach((type) =>
-      window.addEventListener(type, onUserScroll, { passive: true, once: true }),
+      window.addEventListener(type, onUserScroll, { passive: true }),
     );
-    observer.observe(document.body, {
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('scrollend', releaseProgrammaticScroll);
+    // Sidebar highlight changes as the user scrolls. Watching the whole document treated those as layout
+    // changes and pulled the page back to the section in the URL.
+    observer.observe(page ?? document.body, {
       attributeFilter: ['aria-busy'],
       attributes: true,
       childList: true,
@@ -369,7 +410,6 @@ export function AnalyticsApp({ organization }: Readonly<Props>) {
               aria-labelledby={getTabId(tab)}
               className="sw-flex-1 sw-min-w-0"
               id={getTabPanelId(tab)}
-              style={{ overflowAnchor: 'none' }}
               role="region"
             >
               <ScopeBar

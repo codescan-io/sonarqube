@@ -40,6 +40,8 @@ import Sparkline from './charts/Sparkline';
 interface Props {
   children: React.ReactNode;
   color: string;
+  /** Join the sparkline across buckets that have no value, instead of breaking it. */
+  connectGaps?: boolean;
   /** Change against a reference period, shown as a pill next to the value. */
   delta?: DeltaProps;
   footnote?: string;
@@ -63,6 +65,7 @@ export default function StatTile(props: Readonly<Props>) {
   const {
     children,
     color,
+    connectGaps,
     delta,
     footnote,
     icon,
@@ -96,7 +99,7 @@ export default function StatTile(props: Readonly<Props>) {
           {delta && <Delta {...delta} />}
         </span>
       </Spinner>
-      {trend && <Sparkline color={color} values={trend} width={160} />}
+      {trend && <Sparkline color={color} connectGaps={connectGaps} values={trend} width={160} />}
       {footnote && (
         <Text className="sw-mt-auto" isSubdued size={TextSize.Small}>
           {footnote}

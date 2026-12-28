@@ -76,7 +76,7 @@ beforeEach(() => {
     paging: { pageIndex: 1, pageSize: 1, total: 0 },
     summary: {
       accepted: 40,
-      exception: 0,
+      exception: 2,
       expired: 3,
       expiringSoon: 6,
       falsePositive: 8,
@@ -254,9 +254,10 @@ it('opens with the headline cards', async () => {
   renderComponent(<ExecutiveBrief organization="acme" period={30} />);
 
   const exceptions = within(
-    await screen.findByRole('group', { name: 'analytics.brief.headline.exceptions' }),
+    await screen.findByRole('button', { name: /^analytics\.brief\.headline\.exceptions / }),
   );
-  expect(exceptions.getByText('48')).toBeInTheDocument();
+  // accepted, exceptions and false positives
+  expect(exceptions.getByText('50')).toBeInTheDocument();
   expect(
     exceptions.getByText('analytics.brief.headline.exceptions.footnote.6.30'),
   ).toBeInTheDocument();
@@ -269,7 +270,7 @@ it('opens with the headline cards', async () => {
   expect(getExceptions).toHaveBeenCalledWith(expect.objectContaining({ organization: 'acme' }));
 });
 
-it('opens the issues behind total findings and release blockers', async () => {
+it('opens the issues behind total findings, release blockers and exceptions', async () => {
   const user = userEvent.setup();
   renderComponent(<ExecutiveBrief organization="acme" period={30} />);
 
@@ -290,6 +291,16 @@ it('opens the issues behind total findings and release blockers', async () => {
       search: expect.stringMatching(
         /issueStatuses=OPEN%2CCONFIRMED.*severities=BLOCKER%2CCRITICAL|severities=BLOCKER%2CCRITICAL.*issueStatuses=OPEN%2CCONFIRMED/,
       ),
+    }),
+  );
+
+  await user.click(
+    screen.getByRole('button', { name: /^analytics\.brief\.headline\.exceptions / }),
+  );
+  expect(mockNavigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      pathname: '/organizations/acme/issues',
+      search: expect.stringContaining('issueStatuses=ACCEPTED%2CEXCEPTION%2CFALSE_POSITIVE'),
     }),
   );
 });

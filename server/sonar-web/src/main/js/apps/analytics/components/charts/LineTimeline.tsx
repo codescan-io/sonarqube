@@ -36,11 +36,16 @@ export interface LineSeries {
 export interface LinePoint {
   key: string;
   label: string;
-  /** A missing value breaks the line, so empty buckets are never drawn as zero. */
+  /** A missing value breaks the line, unless the chart joins the buckets that do have one. */
   values: Record<string, number | undefined>;
 }
 
 interface Props {
+  /**
+   * Join the buckets that have a value, across buckets that have none, instead of breaking the line. Empty buckets
+   * stay empty in the tooltip: the line only shows the trend between the buckets that were measured.
+   */
+  connectGaps?: boolean;
   formatValue: (value: number) => string;
   /** Top of the scale, for a bounded measure such as a percentage; otherwise rounded up from the highest value. */
   max?: number;
@@ -71,6 +76,7 @@ interface Callouts {
  * of the main series called out. A dashed hairline snaps to the hovered bucket, and its tooltip lists every series.
  */
 export default function LineTimeline({
+  connectGaps = false,
   formatValue,
   max: fixedMax,
   points,
@@ -94,7 +100,13 @@ export default function LineTimeline({
         <div className="sw-flex-1 sw-min-w-0">
           <Plot onMouseLeave={() => setHovered(undefined)}>
             <Gridlines max={max} />
-            <Lines gradientId={gradientId} points={points} scale={scale} series={series} />
+            <Lines
+              connectGaps={connectGaps}
+              gradientId={gradientId}
+              points={points}
+              scale={scale}
+              series={series}
+            />
             {hovered !== undefined && <Crosshair style={{ left: `${scale.x(hovered)}%` }} />}
             {showCallouts && showPeak && peakValue !== undefined && (
               <ValueCallout
@@ -118,7 +130,7 @@ export default function LineTimeline({
             )}
             {series.flatMap(({ color, key }) =>
               points.map((point, index) =>
-                showsDot(points, key, index, hovered) ? (
+                showsDot(points, key, index, hovered, connectGaps) ? (
                   <Dot
                     key={`${key}-${point.key}`}
                     style={{
@@ -159,11 +171,18 @@ export default function LineTimeline({
 
 /** The gradient wash under each solid series, and every series' line, drawn on top. */
 function Lines({
+  connectGaps,
   gradientId,
   points,
   scale,
   series,
-}: Readonly<{ gradientId: string; points: LinePoint[]; scale: Scale; series: LineSeries[] }>) {
+}: Readonly<{
+  connectGaps: boolean;
+  gradientId: string;
+  points: LinePoint[];
+  scale: Scale;
+  series: LineSeries[];
+}>) {
   return (
     <Svg aria-hidden preserveAspectRatio="none" viewBox={`0 0 100 ${PLOT_HEIGHT}`}>
       <defs>
@@ -177,7 +196,7 @@ function Lines({
       {series.map(({ dashed, key }, i) =>
         dashed ? null : (
           <path
-            d={areaPath(points, key, scale)}
+            d={areaPath(points, key, scale, connectGaps)}
             fill={`url(#${gradientId}-${i})`}
             key={`area-${key}`}
           />
@@ -185,7 +204,7 @@ function Lines({
       )}
       {series.map(({ color, dashed, key }) => (
         <path
-          d={linePath(points, key, scale)}
+          d={linePath(points, key, scale, connectGaps)}
           fill="none"
           key={key}
           stroke={color}
@@ -248,29 +267,41 @@ function makeScale(count: number, max: number): Scale {
   };
 }
 
+/** A bucket of one series, kept with its place on the axis so a joined line still follows time. */
+interface SeriesPoint {
+  index: number;
+  value: number | undefined;
+}
+
+/** The buckets of one series. Joining drops the empty ones, so the line runs from one measured bucket to the next. */
+function seriesPoints(points: LinePoint[], key: string, connectGaps: boolean): SeriesPoint[] {
+  const plotted = points.map((point, index) => ({ index, value: point.values[key] }));
+  return connectGaps ? plotted.filter(({ value }) => value !== undefined) : plotted;
+}
+
 /**
- * The line of one series, broken where a bucket has no value. Monotone curves never overshoot a bucket's value, so a
- * smooth line still reads true.
+ * The line of one series. By default a bucket with no value breaks it; joining draws one line through the buckets
+ * that do. Monotone curves never overshoot a bucket's value, so a smooth line still reads true.
  */
-function linePath(points: LinePoint[], key: string, { x, y }: Scale) {
+function linePath(points: LinePoint[], key: string, { x, y }: Scale, connectGaps: boolean) {
   return (
-    line<LinePoint>()
-      .defined(({ values }) => values[key] !== undefined)
-      .x((_, i) => x(i))
-      .y(({ values }) => y(values[key] as number))
-      .curve(curveMonotoneX)(points) ?? ''
+    line<SeriesPoint>()
+      .defined(({ value }) => value !== undefined)
+      .x(({ index }) => x(index))
+      .y(({ value }) => y(value as number))
+      .curve(curveMonotoneX)(seriesPoints(points, key, connectGaps)) ?? ''
   );
 }
 
-/** The area under the line of one series, broken where a bucket has no value. */
-function areaPath(points: LinePoint[], key: string, { x, y }: Scale) {
+/** The area under the line of one series, following the same breaks or joins as the line. */
+function areaPath(points: LinePoint[], key: string, { x, y }: Scale, connectGaps: boolean) {
   return (
-    area<LinePoint>()
-      .defined(({ values }) => values[key] !== undefined)
-      .x((_, i) => x(i))
+    area<SeriesPoint>()
+      .defined(({ value }) => value !== undefined)
+      .x(({ index }) => x(index))
       .y0(PLOT_HEIGHT)
-      .y1(({ values }) => y(values[key] as number))
-      .curve(curveMonotoneX)(points) ?? ''
+      .y1(({ value }) => y(value as number))
+      .curve(curveMonotoneX)(seriesPoints(points, key, connectGaps)) ?? ''
   );
 }
 
@@ -292,19 +323,33 @@ function findCallouts(points: LinePoint[], main: LineSeries | undefined): Callou
   return { lastIndex, lastValue, peakIndex, peakValue, showPeak };
 }
 
-/** A bucket with no neighbour would be an invisible zero-length line: it gets a dot. */
-function isIsolated(points: LinePoint[], key: string, index: number) {
+/**
+ * A bucket with no neighbour would be an invisible zero-length line: it gets a dot. A joined line only leaves a
+ * bucket alone when it is the only one with a value.
+ */
+function isIsolated(points: LinePoint[], key: string, index: number, connectGaps: boolean) {
+  if (points[index].values[key] === undefined) {
+    return false;
+  }
+  if (connectGaps) {
+    return points.filter((point) => point.values[key] !== undefined).length === 1;
+  }
   return (
-    points[index].values[key] !== undefined &&
-    points[index - 1]?.values[key] === undefined &&
-    points[index + 1]?.values[key] === undefined
+    points[index - 1]?.values[key] === undefined && points[index + 1]?.values[key] === undefined
   );
 }
 
 /** A series gets a dot on the hovered bucket, and on any isolated one. */
-function showsDot(points: LinePoint[], key: string, index: number, hovered?: number) {
+function showsDot(
+  points: LinePoint[],
+  key: string,
+  index: number,
+  hovered: number | undefined,
+  connectGaps: boolean,
+) {
   return (
-    points[index].values[key] !== undefined && (hovered === index || isIsolated(points, key, index))
+    points[index].values[key] !== undefined &&
+    (hovered === index || isIsolated(points, key, index, connectGaps))
   );
 }
 

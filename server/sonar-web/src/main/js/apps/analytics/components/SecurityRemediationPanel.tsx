@@ -180,6 +180,7 @@ export default function SecurityRemediationPanel({
       <div className="sw-grid sw-grid-cols-4 sw-gap-4 sw-mb-6">
         <StatTile
           color={STATUS_COLORS.info}
+          connectGaps
           delta={
             mttrChange === undefined
               ? undefined
@@ -198,6 +199,7 @@ export default function SecurityRemediationPanel({
               ? STATUS_COLORS.success
               : STATUS_COLORS.warning
           }
+          connectGaps
           delta={
             compliance === undefined || previousCompliance === undefined
               ? undefined
@@ -327,6 +329,8 @@ export default function SecurityRemediationPanel({
         >
           {totals.fixed > 0 ? (
             <LineTimeline
+              // days with no fix have no average: join the days that do, so the trend is one line
+              connectGaps
               formatValue={(days) => translateWithParameters(DAYS_KEY, Math.round(days))}
               points={data.timeline.map((bucket) => ({
                 key: bucket.date,

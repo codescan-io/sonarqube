@@ -217,14 +217,12 @@ it('shows policy and trends, the scan comparison and exception governance', asyn
   expect(await screen.findByText('Validated by AppSec')).toBeInTheDocument();
   expect(screen.getByText('Alice Martin (alice)')).toBeInTheDocument();
   expect(
-    within(
-      screen.getByRole('button', { name: /^issue\.issue_status\.ACCEPTED / }),
-    ).getByText('10'),
+    within(screen.getByRole('button', { name: /^issue\.issue_status\.ACCEPTED / })).getByText('10'),
   ).toBeInTheDocument();
   expect(
-    within(
-      screen.getByRole('button', { name: /^issue\.issue_status\.FALSE_POSITIVE / }),
-    ).getByText('3'),
+    within(screen.getByRole('button', { name: /^issue\.issue_status\.FALSE_POSITIVE / })).getByText(
+      '3',
+    ),
   ).toBeInTheDocument();
   expect(
     within(screen.getByRole('button', { name: /^issue\.issue_status\.EXCEPTION / })).getByText('4'),
@@ -289,16 +287,20 @@ it('opens the issues behind fixed, introduced and dismissed counts', async () =>
     }),
   );
 
-  await user.click(screen.getByRole('button', { name: /^issue\.issue_status\.ACCEPTED / }));
-  expect(getExceptions).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: 'ACCEPTED' }));
-
-  await user.click(screen.getByRole('button', { name: /^issue\.issue_status\.FALSE_POSITIVE / }));
-  expect(getExceptions).toHaveBeenLastCalledWith(
-    expect.objectContaining({ statuses: 'FALSE_POSITIVE' }),
-  );
-
-  await user.click(screen.getByRole('button', { name: /^issue\.issue_status\.EXCEPTION / }));
-  expect(getExceptions).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: 'EXCEPTION' }));
+  const expectStatusIssues = async (status: string) => {
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(`^issue\\.issue_status\\.${status} `) }),
+    );
+    expect(mockNavigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        pathname: '/organizations/org/issues',
+        search: expect.stringContaining(`issueStatuses=${status}`),
+      }),
+    );
+  };
+  await expectStatusIssues('ACCEPTED');
+  await expectStatusIssues('FALSE_POSITIVE');
+  await expectStatusIssues('EXCEPTION');
 });
 
 it('shows who changed findings and how the custom rules behave', async () => {
