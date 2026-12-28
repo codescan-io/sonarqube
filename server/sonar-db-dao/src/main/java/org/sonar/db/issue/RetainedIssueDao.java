@@ -20,6 +20,8 @@
 package org.sonar.db.issue;
 
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import javax.annotation.Nullable;
@@ -28,6 +30,7 @@ import org.sonar.api.rules.RuleType;
 import org.sonar.db.Dao;
 import org.sonar.db.DbSession;
 
+import static org.sonar.db.DatabaseUtils.executeLargeInputs;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
 
 /**
@@ -99,6 +102,31 @@ public class RetainedIssueDao implements Dao {
     int hotspot = RuleType.SECURITY_HOTSPOT.getDbConstant();
     executeLargeUpdates(closedComponentUuids, partition -> mapper.insertIssuesOfDisabledComponents(IssueStatus.FIXED.name(),
       null, closedAt, partition, hotspot));
+  }
+
+  /**
+   * The rows {@link #deleteRetainedIssues} drops for these keys, for the usage log. Counted before the delete, because
+   * the analysis writes through a batch session, whose statements report no row count. Grouped by branch in the
+   * database, so the caller keeps no copy of the keys per branch. See CSN-466.
+   *
+   * @return the rows per branch uuid; a branch with none is absent
+   */
+  public Map<String, Long> countRetainedIssuesToDelete(DbSession dbSession, IssueStatus retainedStatus, Collection<String> issueKeys) {
+    RetainedIssueMapper mapper = mapper(dbSession);
+    Map<String, Long> rowsByBranch = new HashMap<>();
+    executeLargeInputs(issueKeys, partition -> mapper.countRetainedIssuesToDelete(retainedStatus.name(), partition))
+      .forEach(counts -> rowsByBranch.merge(counts.getBranchUuid(), counts.getIssues(), Long::sum));
+    return rowsByBranch;
+  }
+
+  /** The branch's retained issues, and those of them a user marked as Fixed, for the usage log. See CSN-466. */
+  public RetainedIssueCountsDto countIssues(DbSession dbSession, String branchUuid) {
+    return mapper(dbSession).countIssuesOfBranch(branchUuid, null);
+  }
+
+  /** The branch's retained issues that became Fixed at {@code statusChangedAt}, for the usage log. See CSN-466. */
+  public long countIssuesFixedAt(DbSession dbSession, String branchUuid, long statusChangedAt) {
+    return mapper(dbSession).countIssuesOfBranch(branchUuid, statusChangedAt).getIssues();
   }
 
   /** Whether the branch has retained issues, so its deletion has something to keep. */

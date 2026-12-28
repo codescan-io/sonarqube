@@ -51,4 +51,9 @@ public interface IssueResolutionListener {
   default void forceFlush(DbSession dbSession, Buffer buffer) {
     flush(dbSession, buffer);
   }
+
+  /** Called once the session that holds what {@code buffer} wrote is committed. */
+  default void onCommitted(Buffer buffer) {
+    // nothing to do by default
+  }
 }

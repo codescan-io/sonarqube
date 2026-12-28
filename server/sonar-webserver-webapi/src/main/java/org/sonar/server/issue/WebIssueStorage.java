@@ -88,11 +88,12 @@ public class WebIssueStorage extends IssueStorage {
     List<DefaultIssue> issuesToUpdate = firstNonNull(issuesNewOrUpdated.get(false), emptyList());
 
     Collection<IssueDto> inserted = insert(dbSession, issuesToInsert, now);
-    issueResolutionListeners.onIssuesPersisted(dbSession, issuesToInsert, now);
+    IssueResolutionListeners.Batch insertedBatch = issueResolutionListeners.onIssuesPersisted(dbSession, issuesToInsert, now);
     Collection<IssueDto> updated = update(issuesToUpdate, now);
 
     doAfterSave(dbSession, Stream.concat(inserted.stream(), updated.stream())
       .collect(Collectors.toSet()));
+    insertedBatch.committed();
 
     return Stream.concat(inserted.stream(), updated.stream())
       .collect(Collectors.toSet());
@@ -158,8 +159,9 @@ public class WebIssueStorage extends IssueStorage {
           updated.add(issueDto);
           insertChanges(issueChangeMapper, issue, uuidFactory);
         }
-        issueResolutionListeners.onIssuesPersisted(dbSession, issuesToUpdate, now);
+        IssueResolutionListeners.Batch updatedBatch = issueResolutionListeners.onIssuesPersisted(dbSession, issuesToUpdate, now);
         dbSession.commit();
+        updatedBatch.committed();
       }
     }
     return updated;

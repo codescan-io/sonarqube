@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Objects;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.sonar.core.issue.DefaultIssue;
 import org.sonar.db.DbSession;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +36,8 @@ import org.springframework.beans.factory.annotation.Autowired;
  * called when no issue qualifies, so ordinary saves cost one pass over the batch in memory.
  */
 public class IssueResolutionListeners {
+
+  private static final Logger LOG = LoggerFactory.getLogger(IssueResolutionListeners.class);
 
   private final IssueResolutionListener[] listeners;
 
@@ -63,15 +67,18 @@ public class IssueResolutionListeners {
 
   /**
    * For a user change, saved once. Every issue of it was changed by the same user, read from the issues' change. Call
-   * after the issues are written to {@code dbSession} and before it is committed.
+   * after the issues are written to {@code dbSession} and before it is committed, then {@link Batch#committed()} on the
+   * returned batch.
    */
-  public void onIssuesPersisted(DbSession dbSession, Collection<DefaultIssue> savedIssues, long now) {
+  public Batch onIssuesPersisted(DbSession dbSession, Collection<DefaultIssue> savedIssues, long now) {
     if (listeners.length == 0 || savedIssues.isEmpty()) {
-      return;
+      // nothing to write; the returned batch has nothing to do after the commit either
+      return new Batch(dbSession, null);
     }
     Batch batch = new Batch(dbSession, userOfTheChange(savedIssues));
     batch.onIssuesPersisted(savedIssues, now);
     batch.flush();
+    return batch;
   }
 
   @CheckForNull
@@ -120,6 +127,20 @@ public class IssueResolutionListeners {
     public void forceFlush(DbSession flushSession) {
       bufferedListeners.forEach(bufferedListener -> bufferedListener.forceFlush(flushSession));
     }
+
+    /**
+     * Call after the session is committed. What the listeners do then, such as writing usage logs, never fails the save
+     * that is already committed.
+     */
+    public void committed() {
+      for (BufferedListener bufferedListener : bufferedListeners) {
+        try {
+          bufferedListener.committed();
+        } catch (RuntimeException e) {
+          LOG.warn("Could not complete {} after the commit", bufferedListener.listener().getClass().getSimpleName(), e);
+        }
+      }
+    }
   }
 
   /** A listener with what it collected for one batch. */
@@ -134,6 +155,10 @@ public class IssueResolutionListeners {
 
     void forceFlush(DbSession dbSession) {
       listener.forceFlush(dbSession, buffer);
+    }
+
+    void committed() {
+      listener.onCommitted(buffer);
     }
   }
 }

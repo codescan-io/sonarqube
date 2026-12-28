@@ -29,6 +29,7 @@ import org.sonar.core.issue.IssueChangeContext;
 import org.sonar.db.DbSession;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.mock;
 import static org.sonar.api.issue.Issue.RESOLUTION_FALSE_POSITIVE;
 import static org.sonar.api.issue.Issue.RESOLUTION_FIXED;
@@ -139,10 +140,31 @@ class IssueResolutionListenersTest {
     assertThat(listener.buffersFlushed).containsExactly(listener.buffersCalled.get(0));
   }
 
-  private static final class RecordingListener implements IssueResolutionListener {
+  /** What a listener does after the commit, such as a usage log line, never fails the save that is already committed. */
+  @Test
+  void committed_keepsCallingTheListeners_whenOneFails() {
+    RecordingListener after = new RecordingListener();
+    IssueResolutionListener failing = new RecordingListener() {
+      @Override
+      public void onCommitted(Buffer buffer) {
+        throw new IllegalStateException("log failed");
+      }
+    };
+    IssueResolutionListeners listeners = new IssueResolutionListeners(new IssueResolutionListener[] {failing, after});
+    DefaultIssue closed = issue(STATUS_CLOSED, RESOLUTION_FIXED).setKey("closed");
+    closed.setFieldChange(context, "status", STATUS_OPEN, STATUS_CLOSED);
+
+    IssueResolutionListeners.Batch batch = listeners.onIssuesPersisted(mock(DbSession.class), List.of(closed), 1L);
+
+    assertThatCode(batch::committed).doesNotThrowAnyException();
+    assertThat(after.buffersCommitted).containsExactly(after.buffersCalled.get(0));
+  }
+
+  private static class RecordingListener implements IssueResolutionListener {
     private final List<IssuesPersistedEvent> events = new ArrayList<>();
     private final List<Buffer> buffersCalled = new ArrayList<>();
     private final List<Buffer> buffersFlushed = new ArrayList<>();
+    private final List<Buffer> buffersCommitted = new ArrayList<>();
 
     @Override
     public Buffer newBuffer() {
@@ -159,6 +181,11 @@ class IssueResolutionListenersTest {
     @Override
     public void flush(DbSession dbSession, Buffer buffer) {
       buffersFlushed.add(buffer);
+    }
+
+    @Override
+    public void onCommitted(Buffer buffer) {
+      buffersCommitted.add(buffer);
     }
   }
 

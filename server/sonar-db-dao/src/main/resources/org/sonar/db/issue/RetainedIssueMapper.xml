@@ -10,6 +10,7 @@
     select
       pb.uuid as "branchUuid",
       pb.project_uuid as "projectUuid",
+      o.kee as "organizationKey",
       pb.kee as "branchKey",
       pb.branch_type as "branchType",
       pb.pull_request_binary as "pullRequestBinary",
@@ -224,6 +225,33 @@
         where r.issue_kee = i.kee
       )
   </insert>
+
+  <!-- the rows deleteRetainedIssues drops, for the usage log: keep the two where clauses the same -->
+  <select id="countRetainedIssuesToDelete" parameterType="map" resultType="org.sonar.db.issue.RetainedIssueCountsDto">
+    select branch_uuid as "branchUuid", count(1) as "issues" from cs_issue_track_for_retain
+    where
+      retained_status = #{retainedStatus, jdbcType=VARCHAR}
+      and issue_kee in
+      <foreach collection="issueKeys" open="(" close=")" item="issueKey" separator=",">
+        #{issueKey, jdbcType=VARCHAR}
+      </foreach>
+      <if test="retainedStatus == 'FIXED'">
+      and not exists (
+        select 1 from issues i
+        where i.kee = cs_issue_track_for_retain.issue_kee
+          and (i.status = 'CLOSED' or (i.status = 'RESOLVED' and i.resolution = 'FIXED'))
+      )
+      </if>
+    group by branch_uuid
+  </select>
+
+  <select id="countIssuesOfBranch" parameterType="map" resultType="org.sonar.db.issue.RetainedIssueCountsDto">
+    select count(1) as "issues", count(status_marked_by_uuid) as "fixedByUser" from cs_issue_track_for_retain
+    where branch_uuid = #{branchUuid, jdbcType=VARCHAR}
+      <if test="statusChangedAt != null">
+      and status_changed_at = #{statusChangedAt, jdbcType=BIGINT}
+      </if>
+  </select>
 
   <delete id="deleteRetainedIssues" parameterType="map">
     delete from cs_issue_track_for_retain
