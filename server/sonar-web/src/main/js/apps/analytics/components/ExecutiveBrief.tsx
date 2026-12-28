@@ -461,8 +461,13 @@ function BlockersTile({
   );
 }
 
-/** Accepted issues and false positives, with how many expire soon. */
-function ExceptionsTile({ data, onClick }: TileProps) {
+/** Accepted, exception and false-positive issues, with how many expire soon. Opens Issues filtered to those statuses. */
+function ExceptionsTile({
+  data,
+  organization,
+}: Readonly<{ data: BriefData; organization: string }>) {
+  const navigate = useNavigate();
+  const scopedIssuesUrl = useScopedIssuesUrl();
   const { exceptions } = data;
   return (
     <StatTile
@@ -479,16 +484,28 @@ function ExceptionsTile({ data, onClick }: TileProps) {
       icon={<IconWarning />}
       info={translate('analytics.brief.headline.exceptions.info')}
       label={translate('analytics.brief.headline.exceptions')}
-      onClick={onClick}
+      onClick={
+        exceptions
+          ? () =>
+              navigate(
+                scopedIssuesUrl(
+                  { issueStatuses: 'ACCEPTED,EXCEPTION,FALSE_POSITIVE' },
+                  organization,
+                ),
+              )
+          : undefined
+      }
     >
-      {exceptions ? integer(exceptions.accepted + exceptions.falsePositive) : '-'}
+      {exceptions
+        ? integer(exceptions.accepted + (exceptions.exception ?? 0) + exceptions.falsePositive)
+        : '-'}
     </StatTile>
   );
 }
 
 /**
  * The four figures a reader checks first: compliance, findings, release blockers and exceptions.
- * Findings and blockers open the matching issues; the others open the matching report section.
+ * Findings, blockers and exceptions open the matching issues; compliance opens its report section.
  */
 function HeadlineCards({
   data,
@@ -507,10 +524,7 @@ function HeadlineCards({
       />
       <FindingsTile data={data} organization={organization} />
       <BlockersTile data={data} organization={organization} />
-      <ExceptionsTile
-        data={data}
-        onClick={opener(onOpen, AnalyticsTab.Compliance, AnalyticsSection.Exceptions)}
-      />
+      <ExceptionsTile data={data} organization={organization} />
     </div>
   );
 }

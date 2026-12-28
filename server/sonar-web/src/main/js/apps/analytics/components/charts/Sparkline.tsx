@@ -24,8 +24,10 @@ import * as React from 'react';
 interface Props {
   /** The tile's accent: the line, its wash and the latest point. */
   color: string;
+  /** Join the values that exist, across missing ones, instead of breaking the line. */
+  connectGaps?: boolean;
   height?: number;
-  /** Missing values break the line. */
+  /** Missing values break the line, unless the sparkline joins the values that exist. */
   values: Array<number | undefined>;
   width?: number;
 }
@@ -34,7 +36,13 @@ interface Props {
  * A word-sized trend for a stat tile: a smooth line in the tile's accent over a fading wash, the latest value marked.
  * Decorative: the tile states the value and its change in text.
  */
-export default function Sparkline({ color, height = 36, values, width = 96 }: Readonly<Props>) {
+export default function Sparkline({
+  color,
+  connectGaps = false,
+  height = 36,
+  values,
+  width = 96,
+}: Readonly<Props>) {
   const gradientId = React.useId();
   const defined = values.filter((v): v is number => v !== undefined);
   if (defined.length < 2) {
@@ -46,22 +54,25 @@ export default function Sparkline({ color, height = 36, values, width = 96 }: Re
   const pad = 4;
   const x = (i: number) => pad + (i / (values.length - 1)) * (width - 2 * pad);
   const y = (v: number) => height - pad - ((v - min) / span) * (height - 2 * pad);
-  const isDefined = (v: number | undefined) => v !== undefined;
+  const plotted = values
+    .map((value, index) => ({ index, value }))
+    .filter(({ value }) => !connectGaps || value !== undefined);
+  const isDefined = ({ value }: { value: number | undefined }) => value !== undefined;
 
   const linePath =
-    line<number | undefined>()
+    line<{ index: number; value: number | undefined }>()
       .defined(isDefined)
-      .x((_, i) => x(i))
-      .y((v) => y(v as number))
-      .curve(curveMonotoneX)(values) ?? '';
+      .x(({ index }) => x(index))
+      .y(({ value }) => y(value as number))
+      .curve(curveMonotoneX)(plotted) ?? '';
   const areaPath =
-    area<number | undefined>()
+    area<{ index: number; value: number | undefined }>()
       .defined(isDefined)
-      .x((_, i) => x(i))
+      .x(({ index }) => x(index))
       .y0(height)
-      .y1((v) => y(v as number))
-      .curve(curveMonotoneX)(values) ?? '';
-  const lastIndex = values.map(isDefined).lastIndexOf(true);
+      .y1(({ value }) => y(value as number))
+      .curve(curveMonotoneX)(plotted) ?? '';
+  const lastIndex = values.map((value) => value !== undefined).lastIndexOf(true);
   const last = values[lastIndex] as number;
 
   return (
