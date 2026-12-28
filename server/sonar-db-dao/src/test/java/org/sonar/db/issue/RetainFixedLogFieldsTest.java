@@ -54,19 +54,18 @@ class RetainFixedLogFieldsTest {
   /** The message and the fields carry the same values, so a dashboard reads either. */
   @Test
   void log_writesTheValuesInTheMessageAndAsFields() {
-    RetainFixedLogFields.of(RetainFixedEvent.REOPENED, branch()).by(true).user("user-1").setting(false).issues(3).log();
+    RetainFixedLogFields.of(RetainFixedEvent.REOPENED_BY_USER, branch()).user("user-1").setting(false).issues(3).log();
 
     assertThat(appender.list).singleElement().satisfies(event -> {
-      assertThat(event.getFormattedMessage()).isEqualTo("RETAIN_FIXED_REOPENED: retained issues reopened, organization=acme, "
-        + "project=project-1, branch=branch-1, branchType=PULL_REQUEST, by=user, user=user-1, setting=off, issues=3");
+      assertThat(event.getFormattedMessage()).isEqualTo("RETAIN_FIXED_REOPENED_BY_USER: retained issues reopened by a user, "
+        + "organization=acme, project=project-1, branch=branch-1, branchType=PULL_REQUEST, user=user-1, setting=off, issues=3");
       // other code may leave its own fields on the thread, such as a task's uuid: check only ours
       assertThat(retainFixedFields(event.getMDCPropertyMap())).containsOnly(
-        entry("retainFixed.event", "RETAIN_FIXED_REOPENED"),
+        entry("retainFixed.event", "RETAIN_FIXED_REOPENED_BY_USER"),
         entry("retainFixed.organization", "acme"),
         entry("retainFixed.project", "project-1"),
         entry("retainFixed.branch", "branch-1"),
         entry("retainFixed.branchType", "PULL_REQUEST"),
-        entry("retainFixed.by", "user"),
         entry("retainFixed.user", "user-1"),
         entry("retainFixed.setting", "off"),
         entry("retainFixed.issues", "3"));

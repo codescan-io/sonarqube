@@ -248,9 +248,20 @@
   <select id="countIssuesOfBranch" parameterType="map" resultType="org.sonar.db.issue.RetainedIssueCountsDto">
     select count(1) as "issues", count(status_marked_by_uuid) as "fixedByUser" from cs_issue_track_for_retain
     where branch_uuid = #{branchUuid, jdbcType=VARCHAR}
-      <if test="statusChangedAt != null">
-      and status_changed_at = #{statusChangedAt, jdbcType=BIGINT}
-      </if>
+  </select>
+
+  <!-- the issues insertIssuesOfDisabledComponents retains, for the usage log: keep the two where clauses the same -->
+  <select id="countIssuesOfDisabledComponents" parameterType="map" resultType="long">
+    select count(1) from issues i
+    where
+      i.component_uuid in
+      <foreach collection="componentUuids" open="(" close=")" item="componentUuid" separator=",">
+        #{componentUuid, jdbcType=VARCHAR}
+      </foreach>
+      and i.issue_close_date = #{now, jdbcType=BIGINT}
+      and i.status = 'CLOSED'
+      and i.issue_type &lt;&gt; #{excludedIssueType, jdbcType=INTEGER}
+      and i.rule_uuid is not null
   </select>
 
   <delete id="deleteRetainedIssues" parameterType="map">

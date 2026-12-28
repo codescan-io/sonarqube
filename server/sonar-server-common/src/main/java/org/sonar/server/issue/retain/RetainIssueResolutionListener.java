@@ -147,8 +147,8 @@ public class RetainIssueResolutionListener implements IssueResolutionListener {
         .issues(fixed)
         .log()));
     retain.reopenedByBranch.forEach((branchUuid, reopened) -> retain.loggedBranches.getOrDefault(branchUuid, Optional.empty())
-      .ifPresent(branch -> RetainFixedLogFields.of(RetainFixedEvent.REOPENED, branch)
-        .by(byUser)
+      .ifPresent(branch -> RetainFixedLogFields.of(
+          byUser ? RetainFixedEvent.REOPENED_BY_USER : RetainFixedEvent.REOPENED_BY_ANALYSIS, branch)
         .user(retain.statusMarkedByUuid)
         .setting(branch.isRetainEnabled())
         .issues(reopened)

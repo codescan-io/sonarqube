@@ -239,8 +239,8 @@ public class PersistIssuesStepRetainIT {
     underTest.execute(new TestComputationStepContext());
 
     assertThat(retainedKeys()).isEmpty();
-    assertThat(usageLines()).singleElement().asString().startsWith("RETAIN_FIXED_REOPENED: retained issues reopened, organization=")
-      .endsWith(", branchType=BRANCH, by=analysis, setting=off, issues=1");
+    assertThat(usageLines()).singleElement().asString().startsWith("RETAIN_FIXED_REOPENED_BY_ANALYSIS: retained issues reopened by the analysis, organization=")
+      .endsWith(", branchType=BRANCH, setting=off, issues=1");
   }
 
   /** Only issues that were retained count as reopened. */

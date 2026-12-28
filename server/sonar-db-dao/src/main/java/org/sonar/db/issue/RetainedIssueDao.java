@@ -21,6 +21,7 @@ package org.sonar.db.issue;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -121,12 +122,19 @@ public class RetainedIssueDao implements Dao {
 
   /** The branch's retained issues, and those of them a user marked as Fixed, for the usage log. See CSN-466. */
   public RetainedIssueCountsDto countIssues(DbSession dbSession, String branchUuid) {
-    return mapper(dbSession).countIssuesOfBranch(branchUuid, null);
+    return mapper(dbSession).countIssuesOfBranch(branchUuid);
   }
 
-  /** The branch's retained issues that became Fixed at {@code statusChangedAt}, for the usage log. See CSN-466. */
-  public long countIssuesFixedAt(DbSession dbSession, String branchUuid, long statusChangedAt) {
-    return mapper(dbSession).countIssuesOfBranch(branchUuid, statusChangedAt).getIssues();
+  /**
+   * The issues {@link #insertIssuesClosedByPurge} retains for these components, for the usage log. Read from
+   * {@code issues} by component, so the cost follows the removed files, not the branch's retained history. See CSN-466.
+   */
+  public long countIssuesClosedByPurge(DbSession dbSession, Collection<String> closedComponentUuids, long closedAt) {
+    RetainedIssueMapper mapper = mapper(dbSession);
+    int hotspot = RuleType.SECURITY_HOTSPOT.getDbConstant();
+    return executeLargeInputs(closedComponentUuids,
+      partition -> List.of(mapper.countIssuesOfDisabledComponents(closedAt, partition, hotspot)))
+      .stream().mapToLong(Long::longValue).sum();
   }
 
   /** Whether the branch has retained issues, so its deletion has something to keep. */
@@ -187,12 +195,16 @@ public class RetainedIssueDao implements Dao {
   /**
    * Drops everything retained for the project. Called when the project is deleted, never when a branch is: surviving
    * branch deletion is the point of these tables.
+   *
+   * @return the retained issues and branch rows dropped, for the usage log; only meaningful on a session that is not a
+   * batch session, whose statements report no row count
    */
-  public void deleteByProjectUuid(DbSession dbSession, String projectUuid) {
+  public RetainedIssueCountsDto deleteByProjectUuid(DbSession dbSession, String projectUuid) {
     RetainedIssueMapper mapper = mapper(dbSession);
     mapper.deleteCommentsByProjectUuid(projectUuid);
-    mapper.deleteIssuesByProjectUuid(projectUuid);
-    mapper.deleteBranchesByProjectUuid(projectUuid);
+    long issues = mapper.deleteIssuesByProjectUuid(projectUuid);
+    int branches = mapper.deleteBranchesByProjectUuid(projectUuid);
+    return new RetainedIssueCountsDto().setIssues(Math.max(0L, issues)).setBranches(Math.max(0, branches));
   }
 
   private static RetainedIssueMapper mapper(DbSession dbSession) {
