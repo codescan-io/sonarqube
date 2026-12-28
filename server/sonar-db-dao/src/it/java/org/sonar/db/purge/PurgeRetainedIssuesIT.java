@@ -29,6 +29,7 @@ import org.sonar.api.utils.System2;
 import org.sonar.db.DbSession;
 import org.sonar.db.DbTester;
 import org.sonar.db.issue.RetainFixtures;
+import org.sonar.db.issue.RetainedIssueCountsDto;
 import org.sonar.db.issue.RetainedIssueDao;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -435,6 +436,27 @@ class PurgeRetainedIssuesIT {
     assertThat(db.countRowsOfTable("cs_issue_track_for_retain")).isZero();
     assertThat(db.countRowsOfTable("cs_retain_details")).isZero();
     assertThat(db.countRowsOfTable("cs_retain_issue_comments")).isZero();
+  }
+
+  /** Live and deleted branches alike: the project delete drops both, and writes no BRANCH_DELETED line for them. */
+  @Test
+  void deleteProject_returnsTheRetainedIssuesAndBranchesItDrops() {
+    RetainFixtures.project(db, true, "project-1");
+    RetainFixtures.branch(db, "branch-1", "project-1", "main", "BRANCH", null);
+    RetainFixtures.file(db, "file-1", "branch-1", "project-1:src/Foo.cls");
+    RetainFixtures.issue(db, "RETAINED", "branch-1", "file-1", CODE_SMELL);
+    retain("branch-1", "RETAINED");
+    RetainFixtures.retainedBranch(db, "deleted-pr", "project-1", "pr-1", "PULL_REQUEST");
+    RetainFixtures.retainedIssue(db, "deleted-pr", "KEPT-1", "FIXED", 1L);
+    RetainFixtures.retainedIssue(db, "deleted-pr", "KEPT-2", "FIXED", 1L);
+
+    RetainedIssueCountsDto deleted = db.getDbClient().purgeDao().deleteProject(db.getSession(), "project-1", "TRK", "name",
+      "key-project-1");
+    db.getSession().commit();
+
+    assertThat(deleted.getBranches()).isEqualTo(2);
+    assertThat(deleted.getIssues()).isEqualTo(3);
+    assertThat(usageLines()).isEmpty();
   }
 
   private void purgeAt(long now, String branchUuid, String disabledFileUuid) {

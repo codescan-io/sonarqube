@@ -42,13 +42,12 @@ public final class RetainFixedLogFields {
   public static final String LOG_FIELD_BRANCH = "retainFixed.branch";
   public static final String LOG_FIELD_BRANCH_TYPE = "retainFixed.branchType";
   public static final String LOG_FIELD_USER = "retainFixed.user";
-  /** {@code analysis} or {@code user}: who reopened the issues. */
-  public static final String LOG_FIELD_BY = "retainFixed.by";
   /** {@code on} or {@code off}: the organization's setting when the line is written. */
   public static final String LOG_FIELD_SETTING = "retainFixed.setting";
   public static final String LOG_FIELD_ISSUES = "retainFixed.issues";
   public static final String LOG_FIELD_FIXED_BY_USER = "retainFixed.fixedByUser";
   public static final String LOG_FIELD_FIXED_BY_ANALYSIS = "retainFixed.fixedByAnalysis";
+  public static final String LOG_FIELD_BRANCHES = "retainFixed.branches";
 
   private static final Logger LOG = LoggerFactory.getLogger(RetainFixedLogFields.class);
   private static final String PREFIX = "retainFixed.";
@@ -75,10 +74,6 @@ public final class RetainFixedLogFields {
 
   public RetainFixedLogFields user(@Nullable String userUuid) {
     return put(LOG_FIELD_USER, userUuid);
-  }
-
-  public RetainFixedLogFields by(boolean user) {
-    return put(LOG_FIELD_BY, user ? "user" : "analysis");
   }
 
   public RetainFixedLogFields setting(boolean on) {

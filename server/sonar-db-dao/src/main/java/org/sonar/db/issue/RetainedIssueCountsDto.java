@@ -19,12 +19,13 @@
  */
 package org.sonar.db.issue;
 
-/** Retained issues of a branch: how many, and how many of them a user marked as Fixed. */
+/** Retained issues of a branch: how many, and how many of them a user marked as Fixed; or what a project delete dropped. */
 public class RetainedIssueCountsDto {
 
   private String branchUuid;
   private long issues;
   private long fixedByUser;
+  private int branches;
 
   public String getBranchUuid() {
     return branchUuid;
@@ -50,6 +51,15 @@ public class RetainedIssueCountsDto {
 
   public RetainedIssueCountsDto setFixedByUser(long fixedByUser) {
     this.fixedByUser = fixedByUser;
+    return this;
+  }
+
+  public int getBranches() {
+    return branches;
+  }
+
+  public RetainedIssueCountsDto setBranches(int branches) {
+    this.branches = branches;
     return this;
   }
 }

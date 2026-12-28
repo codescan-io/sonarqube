@@ -40,6 +40,7 @@ import org.sonar.api.utils.System2;
 import org.sonar.api.utils.TimeUtils;
 import org.sonar.db.Dao;
 import org.sonar.db.DbSession;
+import org.sonar.db.issue.RetainedIssueCountsDto;
 import org.sonar.db.issue.RetainedIssueDao;
 import org.sonar.db.audit.AuditPersister;
 import org.sonar.db.audit.model.ComponentNewValue;
@@ -233,7 +234,8 @@ public class PurgeDao implements Dao {
     deleteBranch(uuid, purgeCommands);
   }
 
-  public void deleteProject(DbSession session, String uuid, String qualifier, String name, String key) {
+  /** @return the retained Fixed issues and branches dropped with the project, for the usage log. */
+  public RetainedIssueCountsDto deleteProject(DbSession session, String uuid, String qualifier, String name, String key) {
     PurgeProfiler profiler = new PurgeProfiler();
     PurgeMapper purgeMapper = mapper(session);
     PurgeCommands purgeCommands = new PurgeCommands(session, profiler, system2, retainedIssueDao);
@@ -247,7 +249,7 @@ public class PurgeDao implements Dao {
     ComponentDto componentDto = session.getMapper(ComponentMapper.class).selectByUuid(uuid);
 
     // first, so that deleting the branches copies no comments
-    purgeCommands.deleteRetainedIssues(uuid);
+    RetainedIssueCountsDto retainedDeleted = purgeCommands.deleteRetainedIssues(uuid);
     branchUuids.forEach(id -> deleteBranch(id, purgeCommands));
 
     deleteProject(uuid, purgeMapper, purgeCommands);
@@ -259,6 +261,7 @@ public class PurgeDao implements Dao {
     }
 
     logProfiling(profiler, start);
+    return retainedDeleted;
   }
 
   private static void logProfiling(PurgeProfiler profiler, long start) {

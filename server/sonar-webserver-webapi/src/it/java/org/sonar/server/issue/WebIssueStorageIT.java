@@ -123,8 +123,8 @@ public class WebIssueStorageIT {
       .satisfiesExactly(
         line -> assertThat(line).startsWith("RETAIN_FIXED_BY_USER: issues a user marked as Fixed retained, organization=")
           .endsWith(", branch=" + project.uuid() + ", branchType=BRANCH, user=user-1, issues=1"),
-        line -> assertThat(line).startsWith("RETAIN_FIXED_REOPENED: retained issues reopened, organization=")
-          .endsWith(", branch=" + project.uuid() + ", branchType=BRANCH, by=user, user=user-1, setting=on, issues=1"));
+        line -> assertThat(line).startsWith("RETAIN_FIXED_REOPENED_BY_USER: retained issues reopened by a user, organization=")
+          .endsWith(", branch=" + project.uuid() + ", branchType=BRANCH, user=user-1, setting=on, issues=1"));
   }
 
   @Test

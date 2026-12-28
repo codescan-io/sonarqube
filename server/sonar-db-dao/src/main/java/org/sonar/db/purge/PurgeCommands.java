@@ -196,7 +196,7 @@ class PurgeCommands {
     logAfterCommit(() -> retainedIssueDao.selectBranchContext(session, branchUuid)
       .filter(RetainBranchContextDto::isRetainEnabled)
       .ifPresent(branch -> {
-        long retained = retainedIssueDao.countIssuesFixedAt(session, branchUuid, closedAt);
+        long retained = retainedIssueDao.countIssuesClosedByPurge(session, closedComponentUuids, closedAt);
         if (retained > 0) {
           RetainFixedLogFields.of(RetainFixedEvent.FILES_REMOVED, branch).issues(retained).log();
         }
@@ -290,11 +290,12 @@ class PurgeCommands {
     profiler.stop();
   }
 
-  void deleteRetainedIssues(String projectUuid) {
+  RetainedIssueCountsDto deleteRetainedIssues(String projectUuid) {
     profiler.start("deleteRetainedIssues (cs_retain_details, cs_issue_track_for_retain, cs_retain_issue_comments)");
-    retainedIssueDao.deleteByProjectUuid(session, projectUuid);
+    RetainedIssueCountsDto deleted = retainedIssueDao.deleteByProjectUuid(session, projectUuid);
     session.commit();
     profiler.stop();
+    return deleted;
   }
 
   void deleteLinks(String rootUuid) {

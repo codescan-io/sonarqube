@@ -32,8 +32,11 @@ public interface RetainedIssueMapper {
 
   boolean hasRetainedIssuesOfBranch(@Param("branchUuid") String branchUuid);
 
-  /** @param statusChangedAt only the issues that became Fixed at that time */
-  RetainedIssueCountsDto countIssuesOfBranch(@Param("branchUuid") String branchUuid, @Nullable @Param("statusChangedAt") Long statusChangedAt);
+  RetainedIssueCountsDto countIssuesOfBranch(@Param("branchUuid") String branchUuid);
+
+  /** The issues {@link #insertIssuesOfDisabledComponents} retains, counted in {@code issues} through its component index. */
+  long countIssuesOfDisabledComponents(@Param("now") long now, @Param("componentUuids") Collection<String> componentUuids,
+    @Param("excludedIssueType") int excludedIssueType);
 
   /** Per branch. */
   List<RetainedIssueCountsDto> countRetainedIssuesToDelete(@Param("retainedStatus") String retainedStatus,
@@ -72,7 +75,7 @@ public interface RetainedIssueMapper {
 
   void deleteCommentsByProjectUuid(@Param("projectUuid") String projectUuid);
 
-  void deleteIssuesByProjectUuid(@Param("projectUuid") String projectUuid);
+  long deleteIssuesByProjectUuid(@Param("projectUuid") String projectUuid);
 
-  void deleteBranchesByProjectUuid(@Param("projectUuid") String projectUuid);
+  int deleteBranchesByProjectUuid(@Param("projectUuid") String projectUuid);
 }

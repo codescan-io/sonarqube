@@ -29,15 +29,16 @@ public enum RetainFixedEvent {
   DISABLED("retain fixed issues turned off"),
   BY_ANALYSIS("fixed issues retained by the analysis"),
   BY_USER("issues a user marked as Fixed retained"),
-  /**
-   * Retained issues that left Fixed; {@link RetainFixedLogFields#LOG_FIELD_BY} says whether the analysis or a user
-   * reopened them.
-   */
-  REOPENED("retained issues reopened"),
+  /** Retained issues a user moved out of Fixed. */
+  REOPENED_BY_USER("retained issues reopened by a user"),
+  /** Retained issues an analysis moved out of Fixed. */
+  REOPENED_BY_ANALYSIS("retained issues reopened by the analysis"),
   /** Issues closed because the analysis no longer contains their file, retained in the database without being loaded. */
   FILES_REMOVED("issues of removed files retained"),
   BRANCH_DELETED("retained issues kept from a deleted branch"),
-  DOWNLOAD("retained issues of a deleted branch downloaded");
+  DOWNLOAD("retained issues of a deleted branch downloaded"),
+  /** The project's retained issues and branches dropped with it, as when its organization is deleted. */
+  PROJECT_DELETED("retained issues of a deleted project dropped");
 
   private final String description;
 

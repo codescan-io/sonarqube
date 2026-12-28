@@ -28,6 +28,9 @@ import org.sonar.db.DbClient;
 import org.sonar.db.DbSession;
 import org.sonar.db.component.BranchDto;
 import org.sonar.db.entity.EntityDto;
+import org.sonar.db.issue.RetainFixedEvent;
+import org.sonar.db.issue.RetainFixedLogFields;
+import org.sonar.db.issue.RetainedIssueCountsDto;
 import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.project.ProjectDto;
 import org.sonar.server.es.Indexers;
@@ -77,12 +80,27 @@ public class ComponentCleanerService {
               organization.getUuid(), user);
 
     checkArgument(!entity.getQualifier().equals(ComponentQualifiers.SUBVIEW), "Qualifier can't be subview");
-    dbClient.purgeDao().deleteProject(dbSession, entity.getUuid(), entity.getQualifier(), entity.getName(), entity.getKey());
+    RetainedIssueCountsDto retainedDeleted = dbClient.purgeDao().deleteProject(dbSession, entity.getUuid(), entity.getQualifier(),
+      entity.getName(), entity.getKey());
     dbClient.userDao().cleanHomepage(dbSession, entity);
     if (ComponentQualifiers.PROJECT.equals(entity.getQualifier())) {
       dbClient.userTokenDao().deleteByProjectUuid(dbSession, entity.getKey(), entity.getUuid());
     }
     // Note that we do not send an event for each individual branch being deleted with the project
     indexers.commitAndIndexEntities(dbSession, singletonList(entity), Indexers.EntityEvent.DELETION);
+    logRetainedIssuesDeleted(entity, organization, retainedDeleted);
+  }
+
+  /** The usage log line of the retained Fixed data dropped with the project, written after the commit. See CSN-466. */
+  private static void logRetainedIssuesDeleted(EntityDto entity, OrganizationDto organization, RetainedIssueCountsDto deleted) {
+    if (deleted.getIssues() == 0 && deleted.getBranches() == 0) {
+      return;
+    }
+    RetainFixedLogFields.of(RetainFixedEvent.PROJECT_DELETED)
+      .put(RetainFixedLogFields.LOG_FIELD_ORGANIZATION, organization.getKey())
+      .put(RetainFixedLogFields.LOG_FIELD_PROJECT, entity.getUuid())
+      .put(RetainFixedLogFields.LOG_FIELD_BRANCHES, Integer.toString(deleted.getBranches()))
+      .issues(deleted.getIssues())
+      .log();
   }
 }
