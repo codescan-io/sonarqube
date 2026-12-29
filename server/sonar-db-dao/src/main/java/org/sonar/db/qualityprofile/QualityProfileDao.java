@@ -42,8 +42,10 @@ import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.project.ProjectDto;
 
 import static java.util.Collections.emptyList;
+import static org.sonar.db.DaoUtils.buildLikeValue;
 import static org.sonar.db.DatabaseUtils.executeLargeInputs;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
+import static org.sonar.db.WildcardPosition.BEFORE_AND_AFTER;
 
 public class QualityProfileDao implements Dao {
 
@@ -308,7 +310,7 @@ public class QualityProfileDao implements Dao {
     if (query == null) {
       return "%";
     }
-    return "%" + query.toUpperCase(Locale.ENGLISH) + "%";
+    return buildLikeValue(query.toUpperCase(Locale.ENGLISH), BEFORE_AND_AFTER);
   }
 
   private static QualityProfileMapper mapper(DbSession dbSession) {

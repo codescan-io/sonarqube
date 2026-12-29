@@ -102,7 +102,7 @@ public class IpAllowlistApiV2FilterTest {
     verify(response).setCharacterEncoding("UTF-8");
     assertThat(JsonParser.parseString(body.toString())).isEqualTo(JsonParser.parseString(
       "{\"errors\":[{\"msg\":\"Access to organization 'acme' is blocked by its IP allowlist. Your IP address is 192.0.2.1.\"}]}"));
-    verify(ipAccess).logBlocked("acme", OUTSIDE_IP, "jdoe");
+    verify(ipAccess).logBlocked("acme", OUTSIDE_IP, userSession.getUuid());
     verify(chain, never()).doFilter(any(), any());
   }
 
