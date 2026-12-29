@@ -20,6 +20,7 @@
 package org.sonar.db.issue;
 
 import java.util.Collection;
+import java.util.List;
 import javax.annotation.CheckForNull;
 import javax.annotation.Nullable;
 import org.apache.ibatis.annotations.Param;
@@ -30,6 +31,16 @@ public interface RetainedIssueMapper {
   RetainBranchContextDto selectBranchContextByBranchUuid(@Param("branchUuid") String branchUuid);
 
   boolean hasRetainedIssuesOfBranch(@Param("branchUuid") String branchUuid);
+
+  RetainedIssueCountsDto countIssuesOfBranch(@Param("branchUuid") String branchUuid);
+
+  /** The issues {@link #insertIssuesOfDisabledComponents} retains, counted in {@code issues} through its component index. */
+  long countIssuesOfDisabledComponents(@Param("now") long now, @Param("componentUuids") Collection<String> componentUuids,
+    @Param("excludedIssueType") int excludedIssueType);
+
+  /** Per branch. */
+  List<RetainedIssueCountsDto> countRetainedIssuesToDelete(@Param("retainedStatus") String retainedStatus,
+    @Param("issueKeys") Collection<String> issueKeys);
 
   void deleteBranch(@Param("branchUuid") String branchUuid);
 
@@ -64,7 +75,7 @@ public interface RetainedIssueMapper {
 
   void deleteCommentsByProjectUuid(@Param("projectUuid") String projectUuid);
 
-  void deleteIssuesByProjectUuid(@Param("projectUuid") String projectUuid);
+  long deleteIssuesByProjectUuid(@Param("projectUuid") String projectUuid);
 
-  void deleteBranchesByProjectUuid(@Param("projectUuid") String projectUuid);
+  int deleteBranchesByProjectUuid(@Param("projectUuid") String projectUuid);
 }

@@ -20,6 +20,9 @@
 package org.sonar.db.issue;
 
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import javax.annotation.Nullable;
@@ -28,6 +31,7 @@ import org.sonar.api.rules.RuleType;
 import org.sonar.db.Dao;
 import org.sonar.db.DbSession;
 
+import static org.sonar.db.DatabaseUtils.executeLargeInputs;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
 
 /**
@@ -101,6 +105,38 @@ public class RetainedIssueDao implements Dao {
       null, closedAt, partition, hotspot));
   }
 
+  /**
+   * The rows {@link #deleteRetainedIssues} drops for these keys, for the usage log. Counted before the delete, because
+   * the analysis writes through a batch session, whose statements report no row count. Grouped by branch in the
+   * database, so the caller keeps no copy of the keys per branch. See CSN-466.
+   *
+   * @return the rows per branch uuid; a branch with none is absent
+   */
+  public Map<String, Long> countRetainedIssuesToDelete(DbSession dbSession, IssueStatus retainedStatus, Collection<String> issueKeys) {
+    RetainedIssueMapper mapper = mapper(dbSession);
+    Map<String, Long> rowsByBranch = new HashMap<>();
+    executeLargeInputs(issueKeys, partition -> mapper.countRetainedIssuesToDelete(retainedStatus.name(), partition))
+      .forEach(counts -> rowsByBranch.merge(counts.getBranchUuid(), counts.getIssues(), Long::sum));
+    return rowsByBranch;
+  }
+
+  /** The branch's retained issues, and those of them a user marked as Fixed, for the usage log. See CSN-466. */
+  public RetainedIssueCountsDto countIssues(DbSession dbSession, String branchUuid) {
+    return mapper(dbSession).countIssuesOfBranch(branchUuid);
+  }
+
+  /**
+   * The issues {@link #insertIssuesClosedByPurge} retains for these components, for the usage log. Read from
+   * {@code issues} by component, so the cost follows the removed files, not the branch's retained history. See CSN-466.
+   */
+  public long countIssuesClosedByPurge(DbSession dbSession, Collection<String> closedComponentUuids, long closedAt) {
+    RetainedIssueMapper mapper = mapper(dbSession);
+    int hotspot = RuleType.SECURITY_HOTSPOT.getDbConstant();
+    return executeLargeInputs(closedComponentUuids,
+      partition -> List.of(mapper.countIssuesOfDisabledComponents(closedAt, partition, hotspot)))
+      .stream().mapToLong(Long::longValue).sum();
+  }
+
   /** Whether the branch has retained issues, so its deletion has something to keep. */
   public boolean hasRetainedIssues(DbSession dbSession, String branchUuid) {
     return mapper(dbSession).hasRetainedIssuesOfBranch(branchUuid);
@@ -159,12 +195,16 @@ public class RetainedIssueDao implements Dao {
   /**
    * Drops everything retained for the project. Called when the project is deleted, never when a branch is: surviving
    * branch deletion is the point of these tables.
+   *
+   * @return the retained issues and branch rows dropped, for the usage log; only meaningful on a session that is not a
+   * batch session, whose statements report no row count
    */
-  public void deleteByProjectUuid(DbSession dbSession, String projectUuid) {
+  public RetainedIssueCountsDto deleteByProjectUuid(DbSession dbSession, String projectUuid) {
     RetainedIssueMapper mapper = mapper(dbSession);
     mapper.deleteCommentsByProjectUuid(projectUuid);
-    mapper.deleteIssuesByProjectUuid(projectUuid);
-    mapper.deleteBranchesByProjectUuid(projectUuid);
+    long issues = mapper.deleteIssuesByProjectUuid(projectUuid);
+    int branches = mapper.deleteBranchesByProjectUuid(projectUuid);
+    return new RetainedIssueCountsDto().setIssues(Math.max(0L, issues)).setBranches(Math.max(0, branches));
   }
 
   private static RetainedIssueMapper mapper(DbSession dbSession) {

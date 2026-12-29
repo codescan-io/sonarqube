@@ -24,10 +24,12 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.sonar.api.issue.IssueStatus;
+import org.sonar.api.testfixtures.log.LogTesterJUnit5;
 import org.sonar.api.utils.System2;
 import org.sonar.db.DbSession;
 import org.sonar.db.DbTester;
 import org.sonar.db.issue.RetainFixtures;
+import org.sonar.db.issue.RetainedIssueCountsDto;
 import org.sonar.db.issue.RetainedIssueDao;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,6 +49,9 @@ class PurgeRetainedIssuesIT {
 
   @RegisterExtension
   private final DbTester db = DbTester.create(System2.INSTANCE);
+
+  @RegisterExtension
+  private final LogTesterJUnit5 logTester = new LogTesterJUnit5();
 
   private final RetainedIssueDao retainedIssueDao = new RetainedIssueDao();
 
@@ -80,6 +85,62 @@ class PurgeRetainedIssuesIT {
       .extracting(row -> row.get("STATUS"), row -> row.get("RESOLUTION"))
       .containsExactly(tuple("CLOSED", "REMOVED"));
     assertThat(db.countRowsOfTable("cs_issue_track_for_retain")).isZero();
+  }
+
+  @Test
+  void purgeDisabledComponents_logsHowManyIssuesItRetained() {
+    RetainFixtures.project(db, true, "project-1");
+    RetainFixtures.branch(db, "branch-1", "project-1", "main", "BRANCH", null);
+    RetainFixtures.file(db, "removed-file", "branch-1", "project-1:src/Gone.cls", false);
+    RetainFixtures.issue(db, "ISSUE-1", "branch-1", "removed-file", CODE_SMELL);
+    RetainFixtures.issue(db, "ISSUE-2", "branch-1", "removed-file", CODE_SMELL);
+    RetainFixtures.issue(db, "HOTSPOT-1", "branch-1", "removed-file", SECURITY_HOTSPOT);
+    RetainFixtures.retainedIssue(db, "branch-1", "RETAINED-BEFORE", "FIXED", 2_000L);
+
+    purgeAt(PURGE_TIME, "branch-1", "removed-file");
+
+    assertThat(usageLines()).singleElement().asString()
+      .startsWith("RETAIN_FIXED_FILES_REMOVED: issues of removed files retained, organization=key-")
+      .endsWith(", project=project-1, branch=branch-1, branchType=BRANCH, issues=2");
+  }
+
+  /** The purge of an analysis runs in a batch session, where statements report no row count. */
+  @Test
+  void deleteBranch_logsTheRetainedIssuesByWhoFixedThem() {
+    RetainFixtures.project(db, true, "project-1");
+    RetainFixtures.branch(db, "branch-0", "project-1", "main", "BRANCH", null);
+    RetainFixtures.pullRequest(db, "branch-1", "project-1", "42", "branch-0", "feature/my login");
+    RetainFixtures.file(db, "file-1", "branch-1", "project-1:src/Foo.cls");
+    for (String key : List.of("A", "B", "C")) {
+      RetainFixtures.closedIssue(db, key, "branch-1", "file-1", CODE_SMELL, 1_000L);
+    }
+    RetainFixtures.retainIssues(db, db.getSession(), "branch-1", IssueStatus.FIXED, null, 1_000L, List.of("A", "B"));
+    RetainFixtures.retainIssues(db, db.getSession(), "branch-1", IssueStatus.FIXED, "user-1", 1_000L, List.of("C"));
+    db.getSession().commit();
+
+    try (DbSession batchSession = db.getDbClient().getMyBatis().openSession(true)) {
+      db.getDbClient().purgeDao().deleteBranch(batchSession, "branch-1");
+      batchSession.commit();
+    }
+
+    assertThat(usageLines()).singleElement().asString()
+      .startsWith("RETAIN_FIXED_BRANCH_DELETED: retained issues kept from a deleted branch, organization=key-")
+      .endsWith(", project=project-1, branch=branch-1, branchType=PULL_REQUEST, issues=3, fixedByUser=1, fixedByAnalysis=2")
+      .as("the branch is named by its uuid, never by the name its owner chose").doesNotContain("feature");
+  }
+
+  @Test
+  void deleteBranch_logsNothing_whenTheBranchHasNoRetainedIssues() {
+    RetainFixtures.project(db, true, "project-1");
+    RetainFixtures.branch(db, "branch-1", "project-1", "dev", "BRANCH", null);
+
+    db.getDbClient().purgeDao().deleteBranch(db.getSession(), "branch-1");
+
+    assertThat(usageLines()).isEmpty();
+  }
+
+  private List<String> usageLines() {
+    return logTester.logs().stream().filter(line -> line.startsWith("RETAIN_FIXED_")).toList();
   }
 
   /** A purge that closes no issue reads and writes nothing for the branch, not even its retained row. */
@@ -375,6 +436,27 @@ class PurgeRetainedIssuesIT {
     assertThat(db.countRowsOfTable("cs_issue_track_for_retain")).isZero();
     assertThat(db.countRowsOfTable("cs_retain_details")).isZero();
     assertThat(db.countRowsOfTable("cs_retain_issue_comments")).isZero();
+  }
+
+  /** Live and deleted branches alike: the project delete drops both, and writes no BRANCH_DELETED line for them. */
+  @Test
+  void deleteProject_returnsTheRetainedIssuesAndBranchesItDrops() {
+    RetainFixtures.project(db, true, "project-1");
+    RetainFixtures.branch(db, "branch-1", "project-1", "main", "BRANCH", null);
+    RetainFixtures.file(db, "file-1", "branch-1", "project-1:src/Foo.cls");
+    RetainFixtures.issue(db, "RETAINED", "branch-1", "file-1", CODE_SMELL);
+    retain("branch-1", "RETAINED");
+    RetainFixtures.retainedBranch(db, "deleted-pr", "project-1", "pr-1", "PULL_REQUEST");
+    RetainFixtures.retainedIssue(db, "deleted-pr", "KEPT-1", "FIXED", 1L);
+    RetainFixtures.retainedIssue(db, "deleted-pr", "KEPT-2", "FIXED", 1L);
+
+    RetainedIssueCountsDto deleted = db.getDbClient().purgeDao().deleteProject(db.getSession(), "project-1", "TRK", "name",
+      "key-project-1");
+    db.getSession().commit();
+
+    assertThat(deleted.getBranches()).isEqualTo(2);
+    assertThat(deleted.getIssues()).isEqualTo(3);
+    assertThat(usageLines()).isEmpty();
   }
 
   private void purgeAt(long now, String branchUuid, String disabledFileUuid) {
