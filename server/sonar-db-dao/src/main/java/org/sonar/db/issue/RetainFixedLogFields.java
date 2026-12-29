@@ -55,21 +55,24 @@ public final class RetainFixedLogFields {
   private final RetainFixedEvent event;
   private final Map<String, String> fields = new LinkedHashMap<>();
 
-  private RetainFixedLogFields(RetainFixedEvent event) {
+  public RetainFixedLogFields(RetainFixedEvent event) {
     this.event = event;
   }
 
-  public static RetainFixedLogFields of(RetainFixedEvent event) {
-    return new RetainFixedLogFields(event);
-  }
-
   /** The organization, project and branch of {@code branch}. */
-  public static RetainFixedLogFields of(RetainFixedEvent event, RetainBranchContextDto branch) {
-    return of(event)
-      .put(LOG_FIELD_ORGANIZATION, branch.getOrganizationKey())
+  public RetainFixedLogFields branch(RetainBranchContextDto branch) {
+    return put(LOG_FIELD_ORGANIZATION, branch.getOrganizationKey())
       .put(LOG_FIELD_PROJECT, branch.getProjectUuid())
       .put(LOG_FIELD_BRANCH, branch.getBranchUuid())
       .put(LOG_FIELD_BRANCH_TYPE, branch.getBranchType() == null ? null : branch.getBranchType().name());
+  }
+
+  public RetainFixedLogFields organization(@Nullable String organizationKey) {
+    return put(LOG_FIELD_ORGANIZATION, organizationKey);
+  }
+
+  public RetainFixedLogFields project(@Nullable String projectUuid) {
+    return put(LOG_FIELD_PROJECT, projectUuid);
   }
 
   public RetainFixedLogFields user(@Nullable String userUuid) {
@@ -84,7 +87,19 @@ public final class RetainFixedLogFields {
     return put(LOG_FIELD_ISSUES, Long.toString(issues));
   }
 
-  public RetainFixedLogFields put(String field, @Nullable String value) {
+  public RetainFixedLogFields fixedByUser(long issues) {
+    return put(LOG_FIELD_FIXED_BY_USER, Long.toString(issues));
+  }
+
+  public RetainFixedLogFields fixedByAnalysis(long issues) {
+    return put(LOG_FIELD_FIXED_BY_ANALYSIS, Long.toString(issues));
+  }
+
+  public RetainFixedLogFields branches(int branches) {
+    return put(LOG_FIELD_BRANCHES, Integer.toString(branches));
+  }
+
+  private RetainFixedLogFields put(String field, @Nullable String value) {
     if (value != null) {
       fields.put(field, printable(value));
     }
@@ -93,9 +108,9 @@ public final class RetainFixedLogFields {
 
   /** At INFO; the MDC fields are removed once the line is written. */
   public void log() {
-    MDC.put(LOG_FIELD_EVENT, event.value());
-    fields.forEach(MDC::put);
     try {
+      MDC.put(LOG_FIELD_EVENT, event.value());
+      fields.forEach(MDC::put);
       LOG.info("{}", message());
     } finally {
       MDC.remove(LOG_FIELD_EVENT);
@@ -110,7 +125,12 @@ public final class RetainFixedLogFields {
   }
 
   /** Without whitespace, control characters, commas or equals signs, so a value can neither split a field nor start a line. */
-  private static String printable(String value) {
-    return value.replaceAll("[\\s\\p{Cntrl},=]", "_");
+  private String printable(String value) {
+    StringBuilder out = new StringBuilder(value.length());
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      out.append(Character.isWhitespace(c) || Character.isISOControl(c) || c == ',' || c == '=' ? '_' : c);
+    }
+    return out.toString();
   }
 }

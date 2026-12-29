@@ -142,13 +142,14 @@ public class RetainIssueResolutionListener implements IssueResolutionListener {
     RetainBuffer retain = (RetainBuffer) buffer;
     boolean byUser = retain.statusMarkedByUuid != null;
     retain.fixedByBranch.forEach((branchUuid, fixed) -> retain.retainEnabledByBranch.getOrDefault(branchUuid, Optional.empty())
-      .ifPresent(branch -> RetainFixedLogFields.of(byUser ? RetainFixedEvent.BY_USER : RetainFixedEvent.BY_ANALYSIS, branch)
+      .ifPresent(branch -> new RetainFixedLogFields(byUser ? RetainFixedEvent.BY_USER : RetainFixedEvent.BY_ANALYSIS)
+        .branch(branch)
         .user(retain.statusMarkedByUuid)
         .issues(fixed)
         .log()));
     retain.reopenedByBranch.forEach((branchUuid, reopened) -> retain.loggedBranches.getOrDefault(branchUuid, Optional.empty())
-      .ifPresent(branch -> RetainFixedLogFields.of(
-          byUser ? RetainFixedEvent.REOPENED_BY_USER : RetainFixedEvent.REOPENED_BY_ANALYSIS, branch)
+      .ifPresent(branch -> new RetainFixedLogFields(byUser ? RetainFixedEvent.REOPENED_BY_USER : RetainFixedEvent.REOPENED_BY_ANALYSIS)
+        .branch(branch)
         .user(retain.statusMarkedByUuid)
         .setting(branch.isRetainEnabled())
         .issues(reopened)
@@ -173,7 +174,7 @@ public class RetainIssueResolutionListener implements IssueResolutionListener {
   private record EnteredFixed(String branchUuid, String issueKey) {
   }
 
-  /** One caller's Fixed changes: an analysis, or one user change, which may cover several branches and users. */
+  /** One caller's Fixed changes: an analysis, or one user change, which may cover several branches. */
   private static final class RetainBuffer implements Buffer {
     private final List<EnteredFixed> enteredFixed = new ArrayList<>(WRITE_SIZE);
     private final List<String> leftFixed = new ArrayList<>(WRITE_SIZE);

@@ -54,7 +54,7 @@ class RetainFixedLogFieldsTest {
   /** The message and the fields carry the same values, so a dashboard reads either. */
   @Test
   void log_writesTheValuesInTheMessageAndAsFields() {
-    RetainFixedLogFields.of(RetainFixedEvent.REOPENED_BY_USER, branch()).user("user-1").setting(false).issues(3).log();
+    new RetainFixedLogFields(RetainFixedEvent.REOPENED_BY_USER).branch(branch()).user("user-1").setting(false).issues(3).log();
 
     assertThat(appender.list).singleElement().satisfies(event -> {
       assertThat(event.getFormattedMessage()).isEqualTo("RETAIN_FIXED_REOPENED_BY_USER: retained issues reopened by a user, "
@@ -73,7 +73,7 @@ class RetainFixedLogFieldsTest {
     assertThat(retainFixedFields(MDC.getCopyOfContextMap())).as("the fields are removed once the line is written").isEmpty();
   }
 
-  private static Map<String, String> retainFixedFields(@Nullable Map<String, String> mdc) {
+  private Map<String, String> retainFixedFields(@Nullable Map<String, String> mdc) {
     return mdc == null ? Map.of() : mdc.entrySet().stream()
       .filter(field -> field.getKey().startsWith("retainFixed."))
       .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
@@ -82,7 +82,7 @@ class RetainFixedLogFieldsTest {
   /** A field left unset, such as the user of an analysis, is neither written nor printed as null. */
   @Test
   void log_leavesOutUnsetFields() {
-    RetainFixedLogFields.of(RetainFixedEvent.BY_ANALYSIS, branch()).user(null).issues(12).log();
+    new RetainFixedLogFields(RetainFixedEvent.BY_ANALYSIS).branch(branch()).user(null).issues(12).log();
 
     assertThat(appender.list).singleElement().satisfies(event -> {
       assertThat(event.getFormattedMessage()).isEqualTo("RETAIN_FIXED_BY_ANALYSIS: fixed issues retained by the analysis, "
@@ -96,7 +96,7 @@ class RetainFixedLogFieldsTest {
   void log_leavesOtherFieldsOnTheThread() {
     MDC.put("ceTaskUuid", "task-1");
     try {
-      RetainFixedLogFields.of(RetainFixedEvent.BY_ANALYSIS, branch()).issues(1).log();
+      new RetainFixedLogFields(RetainFixedEvent.BY_ANALYSIS).branch(branch()).issues(1).log();
 
       assertThat(appender.list).singleElement().satisfies(event -> assertThat(event.getMDCPropertyMap())
         .containsEntry("ceTaskUuid", "task-1")
@@ -110,8 +110,8 @@ class RetainFixedLogFieldsTest {
   /** A value can neither add a field to the message nor start a new line. */
   @Test
   void log_replacesWhatWouldBreakTheLine() {
-    RetainFixedLogFields.of(RetainFixedEvent.ENABLED)
-      .put(RetainFixedLogFields.LOG_FIELD_ORGANIZATION, "my org, issues=99\nERROR forged")
+    new RetainFixedLogFields(RetainFixedEvent.ENABLED)
+      .organization("my org, issues=99\nERROR forged")
       .log();
 
     assertThat(appender.list).singleElement().extracting(ILoggingEvent::getFormattedMessage)
@@ -123,7 +123,7 @@ class RetainFixedLogFieldsTest {
     assertThat(RetainFixedEvent.FILES_REMOVED.value()).isEqualTo("RETAIN_FIXED_FILES_REMOVED");
   }
 
-  private static RetainBranchContextDto branch() {
+  private RetainBranchContextDto branch() {
     return new RetainBranchContextDto().setOrganizationKey("acme").setProjectUuid("project-1").setBranchUuid("branch-1")
       .setBranchType(BranchType.PULL_REQUEST);
   }
