@@ -142,13 +142,14 @@ public class RetainIssueResolutionListener implements IssueResolutionListener {
     RetainBuffer retain = (RetainBuffer) buffer;
     boolean byUser = retain.statusMarkedByUuid != null;
     retain.fixedByBranch.forEach((branchUuid, fixed) -> retain.retainEnabledByBranch.getOrDefault(branchUuid, Optional.empty())
-      .ifPresent(branch -> RetainFixedLogFields.of(byUser ? RetainFixedEvent.BY_USER : RetainFixedEvent.BY_ANALYSIS, branch)
+      .ifPresent(branch -> new RetainFixedLogFields(byUser ? RetainFixedEvent.BY_USER : RetainFixedEvent.BY_ANALYSIS)
+        .branch(branch)
         .user(retain.statusMarkedByUuid)
         .issues(fixed)
         .log()));
     retain.reopenedByBranch.forEach((branchUuid, reopened) -> retain.loggedBranches.getOrDefault(branchUuid, Optional.empty())
-      .ifPresent(branch -> RetainFixedLogFields.of(
-          byUser ? RetainFixedEvent.REOPENED_BY_USER : RetainFixedEvent.REOPENED_BY_ANALYSIS, branch)
+      .ifPresent(branch -> new RetainFixedLogFields(byUser ? RetainFixedEvent.REOPENED_BY_USER : RetainFixedEvent.REOPENED_BY_ANALYSIS)
+        .branch(branch)
         .user(retain.statusMarkedByUuid)
         .setting(branch.isRetainEnabled())
         .issues(reopened)

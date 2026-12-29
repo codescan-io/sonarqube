@@ -55,18 +55,13 @@ public final class RetainFixedLogFields {
   private final RetainFixedEvent event;
   private final Map<String, String> fields = new LinkedHashMap<>();
 
-  private RetainFixedLogFields(RetainFixedEvent event) {
+  public RetainFixedLogFields(RetainFixedEvent event) {
     this.event = event;
   }
 
-  public static RetainFixedLogFields of(RetainFixedEvent event) {
-    return new RetainFixedLogFields(event);
-  }
-
   /** The organization, project and branch of {@code branch}. */
-  public static RetainFixedLogFields of(RetainFixedEvent event, RetainBranchContextDto branch) {
-    return of(event)
-      .put(LOG_FIELD_ORGANIZATION, branch.getOrganizationKey())
+  public RetainFixedLogFields branch(RetainBranchContextDto branch) {
+    return put(LOG_FIELD_ORGANIZATION, branch.getOrganizationKey())
       .put(LOG_FIELD_PROJECT, branch.getProjectUuid())
       .put(LOG_FIELD_BRANCH, branch.getBranchUuid())
       .put(LOG_FIELD_BRANCH_TYPE, branch.getBranchType() == null ? null : branch.getBranchType().name());
@@ -93,9 +88,9 @@ public final class RetainFixedLogFields {
 
   /** At INFO; the MDC fields are removed once the line is written. */
   public void log() {
-    MDC.put(LOG_FIELD_EVENT, event.value());
-    fields.forEach(MDC::put);
     try {
+      MDC.put(LOG_FIELD_EVENT, event.value());
+      fields.forEach(MDC::put);
       LOG.info("{}", message());
     } finally {
       MDC.remove(LOG_FIELD_EVENT);
@@ -110,7 +105,12 @@ public final class RetainFixedLogFields {
   }
 
   /** Without whitespace, control characters, commas or equals signs, so a value can neither split a field nor start a line. */
-  private static String printable(String value) {
-    return value.replaceAll("[\\s\\p{Cntrl},=]", "_");
+  private String printable(String value) {
+    StringBuilder out = new StringBuilder(value.length());
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      out.append(Character.isWhitespace(c) || Character.isISOControl(c) || c == ',' || c == '=' ? '_' : c);
+    }
+    return out.toString();
   }
 }

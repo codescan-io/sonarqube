@@ -198,7 +198,7 @@ class PurgeCommands {
       .ifPresent(branch -> {
         long retained = retainedIssueDao.countIssuesClosedByPurge(session, closedComponentUuids, closedAt);
         if (retained > 0) {
-          RetainFixedLogFields.of(RetainFixedEvent.FILES_REMOVED, branch).issues(retained).log();
+          new RetainFixedLogFields(RetainFixedEvent.FILES_REMOVED).branch(branch).issues(retained).log();
         }
       }));
   }
@@ -207,7 +207,7 @@ class PurgeCommands {
   private void logIssuesOfDeletedBranch(String branchUuid) {
     logAfterCommit(() -> retainedIssueDao.selectBranchContext(session, branchUuid).ifPresent(branch -> {
       RetainedIssueCountsDto counts = retainedIssueDao.countIssues(session, branchUuid);
-      RetainFixedLogFields.of(RetainFixedEvent.BRANCH_DELETED, branch)
+      new RetainFixedLogFields(RetainFixedEvent.BRANCH_DELETED).branch(branch)
         .issues(counts.getIssues())
         .put(RetainFixedLogFields.LOG_FIELD_FIXED_BY_USER, Long.toString(counts.getFixedByUser()))
         .put(RetainFixedLogFields.LOG_FIELD_FIXED_BY_ANALYSIS,

@@ -92,11 +92,11 @@ public class ComponentCleanerService {
   }
 
   /** The usage log line of the retained Fixed data dropped with the project, written after the commit. See CSN-466. */
-  private static void logRetainedIssuesDeleted(EntityDto entity, OrganizationDto organization, RetainedIssueCountsDto deleted) {
+  private void logRetainedIssuesDeleted(EntityDto entity, OrganizationDto organization, RetainedIssueCountsDto deleted) {
     if (deleted.getIssues() == 0 && deleted.getBranches() == 0) {
       return;
     }
-    RetainFixedLogFields.of(RetainFixedEvent.PROJECT_DELETED)
+    new RetainFixedLogFields(RetainFixedEvent.PROJECT_DELETED)
       .put(RetainFixedLogFields.LOG_FIELD_ORGANIZATION, organization.getKey())
       .put(RetainFixedLogFields.LOG_FIELD_PROJECT, entity.getUuid())
       .put(RetainFixedLogFields.LOG_FIELD_BRANCHES, Integer.toString(deleted.getBranches()))
