@@ -209,9 +209,8 @@ class PurgeCommands {
       RetainedIssueCountsDto counts = retainedIssueDao.countIssues(session, branchUuid);
       new RetainFixedLogFields(RetainFixedEvent.BRANCH_DELETED).branch(branch)
         .issues(counts.getIssues())
-        .put(RetainFixedLogFields.LOG_FIELD_FIXED_BY_USER, Long.toString(counts.getFixedByUser()))
-        .put(RetainFixedLogFields.LOG_FIELD_FIXED_BY_ANALYSIS,
-          Long.toString(counts.getIssues() - counts.getFixedByUser()))
+        .fixedByUser(counts.getFixedByUser())
+        .fixedByAnalysis(counts.getIssues() - counts.getFixedByUser())
         .log();
     }));
   }

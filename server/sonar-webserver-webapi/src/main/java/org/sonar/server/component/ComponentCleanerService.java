@@ -91,16 +91,23 @@ public class ComponentCleanerService {
     logRetainedIssuesDeleted(entity, organization, retainedDeleted);
   }
 
-  /** The usage log line of the retained Fixed data dropped with the project, written after the commit. See CSN-466. */
+  /**
+   * The usage log line of the retained Fixed data dropped with the project, written after the commit, so a failure costs
+   * the line only, never the delete. See CSN-466.
+   */
   private void logRetainedIssuesDeleted(EntityDto entity, OrganizationDto organization, RetainedIssueCountsDto deleted) {
     if (deleted.getIssues() == 0 && deleted.getBranches() == 0) {
       return;
     }
-    new RetainFixedLogFields(RetainFixedEvent.PROJECT_DELETED)
-      .put(RetainFixedLogFields.LOG_FIELD_ORGANIZATION, organization.getKey())
-      .put(RetainFixedLogFields.LOG_FIELD_PROJECT, entity.getUuid())
-      .put(RetainFixedLogFields.LOG_FIELD_BRANCHES, Integer.toString(deleted.getBranches()))
-      .issues(deleted.getIssues())
-      .log();
+    try {
+      new RetainFixedLogFields(RetainFixedEvent.PROJECT_DELETED)
+        .organization(organization.getKey())
+        .project(entity.getUuid())
+        .branches(deleted.getBranches())
+        .issues(deleted.getIssues())
+        .log();
+    } catch (RuntimeException e) {
+      logger.warn("Could not log the retained Fixed issues", e);
+    }
   }
 }

@@ -67,6 +67,14 @@ public final class RetainFixedLogFields {
       .put(LOG_FIELD_BRANCH_TYPE, branch.getBranchType() == null ? null : branch.getBranchType().name());
   }
 
+  public RetainFixedLogFields organization(@Nullable String organizationKey) {
+    return put(LOG_FIELD_ORGANIZATION, organizationKey);
+  }
+
+  public RetainFixedLogFields project(@Nullable String projectUuid) {
+    return put(LOG_FIELD_PROJECT, projectUuid);
+  }
+
   public RetainFixedLogFields user(@Nullable String userUuid) {
     return put(LOG_FIELD_USER, userUuid);
   }
@@ -79,7 +87,19 @@ public final class RetainFixedLogFields {
     return put(LOG_FIELD_ISSUES, Long.toString(issues));
   }
 
-  public RetainFixedLogFields put(String field, @Nullable String value) {
+  public RetainFixedLogFields fixedByUser(long issues) {
+    return put(LOG_FIELD_FIXED_BY_USER, Long.toString(issues));
+  }
+
+  public RetainFixedLogFields fixedByAnalysis(long issues) {
+    return put(LOG_FIELD_FIXED_BY_ANALYSIS, Long.toString(issues));
+  }
+
+  public RetainFixedLogFields branches(int branches) {
+    return put(LOG_FIELD_BRANCHES, Integer.toString(branches));
+  }
+
+  private RetainFixedLogFields put(String field, @Nullable String value) {
     if (value != null) {
       fields.put(field, printable(value));
     }

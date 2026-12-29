@@ -111,7 +111,7 @@ class RetainFixedLogFieldsTest {
   @Test
   void log_replacesWhatWouldBreakTheLine() {
     new RetainFixedLogFields(RetainFixedEvent.ENABLED)
-      .put(RetainFixedLogFields.LOG_FIELD_ORGANIZATION, "my org, issues=99\nERROR forged")
+      .organization("my org, issues=99\nERROR forged")
       .log();
 
     assertThat(appender.list).singleElement().extracting(ILoggingEvent::getFormattedMessage)

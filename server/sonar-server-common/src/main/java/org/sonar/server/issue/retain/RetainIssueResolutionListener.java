@@ -174,7 +174,7 @@ public class RetainIssueResolutionListener implements IssueResolutionListener {
   private record EnteredFixed(String branchUuid, String issueKey) {
   }
 
-  /** One caller's Fixed changes: an analysis, or one user change, which may cover several branches and users. */
+  /** One caller's Fixed changes: an analysis, or one user change, which may cover several branches. */
   private static final class RetainBuffer implements Buffer {
     private final List<EnteredFixed> enteredFixed = new ArrayList<>(WRITE_SIZE);
     private final List<String> leftFixed = new ArrayList<>(WRITE_SIZE);
