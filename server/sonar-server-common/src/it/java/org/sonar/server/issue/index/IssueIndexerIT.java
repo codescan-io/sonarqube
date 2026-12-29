@@ -337,6 +337,30 @@ public class IssueIndexerIT {
     assertThatIndexHasOnly("I3");
   }
 
+  /** The purge removes the branch row before the event is raised, so the indexer cannot read it (CSN-424). */
+  @Test
+  public void index_is_updated_when_deleting_branch_whose_row_is_already_purged() {
+    ProjectDto project = db.components().insertPublicProject().getProjectDto();
+    BranchDto branch1 = db.components().insertProjectBranch(project);
+    BranchDto branch2 = db.components().insertProjectBranch(project);
+
+    addIssueToIndex(project.getUuid(), branch1.getUuid(), "I1");
+    addIssueToIndex(project.getUuid(), branch1.getUuid(), "I2");
+    addIssueToIndex(project.getUuid(), branch2.getUuid(), "I3");
+
+    assertThatIndexHasSize(3);
+
+    db.getDbClient().purgeDao().deleteBranch(db.getSession(), branch1.getUuid());
+    db.commit();
+    assertThat(db.getDbClient().branchDao().selectByUuid(db.getSession(), branch1.getUuid())).isEmpty();
+
+    IndexingResult result = indexBranches(List.of(branch1.getUuid()), DELETION);
+
+    assertThat(result.getTotal()).isEqualTo(2);
+    assertThat(result.getSuccess()).isEqualTo(2);
+    assertThatIndexHasOnly("I3");
+  }
+
   @Test
   public void index_is_updated_when_deleting_project() {
     BranchDto branch = db.components().insertPrivateProject().getMainBranchDto();
