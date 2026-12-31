@@ -55,6 +55,19 @@ class IpAllowlistDaoIT {
   }
 
   @Test
+  void selectEnabledRanges_returns_the_organization_key_and_range_uuid_for_logging() {
+    db.executeInsert("organizations",
+      "uuid", "org-uuid-1", "kee", "acme", "name", "acme", "default_quality_gate_uuid", "qg",
+      "new_project_private", false, "subscription", "FREE", "created_at", 1L, "updated_at", 1L,
+      "ip_allowlist_enabled", true);
+    insertRange("org-uuid-1", "203.0.113.0/24");
+
+    assertThat(underTest.selectEnabledRanges(db.getSession()))
+      .extracting(IpAllowlistRangeDto::getOrganizationKey, IpAllowlistRangeDto::getRangeUuid)
+      .containsExactly(tuple("acme", "org-uuid-1203.0.113.0/24"));
+  }
+
+  @Test
   void selectEnabledRanges_returns_the_mcp_choice() {
     insertOrg("org-mcp", true, false, true);
     insertRange("org-mcp", "203.0.113.0/24");

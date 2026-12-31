@@ -42,8 +42,10 @@ import org.sonar.db.organization.OrganizationDto;
 import org.sonar.db.project.ProjectDto;
 
 import static java.util.Collections.emptyList;
+import static org.sonar.db.DaoUtils.buildLikeValue;
 import static org.sonar.db.DatabaseUtils.executeLargeInputs;
 import static org.sonar.db.DatabaseUtils.executeLargeUpdates;
+import static org.sonar.db.WildcardPosition.BEFORE_AND_AFTER;
 
 public class QualityProfileDao implements Dao {
 
@@ -264,6 +266,16 @@ public class QualityProfileDao implements Dao {
     return mapper(dbSession).selectProjectAssociations(organization != null ? organization.getUuid() : null, profile.getKee(), nameQuery);
   }
 
+  /**
+   * Projects of the organization bound to no profile of the language of {@code defaultProfile}, so that
+   * {@code defaultProfile} applies to them. They are returned as associated to {@code defaultProfile}.
+   */
+  public List<ProjectQprofileAssociationDto> selectProjectsUsingDefaultProfileImplicitly(DbSession dbSession, OrganizationDto organization,
+    QProfileDto defaultProfile, @Nullable String query) {
+    String nameQuery = sqlQueryString(query);
+    return mapper(dbSession).selectProjectsUsingDefaultProfileImplicitly(organization.getUuid(), defaultProfile.getKee(), defaultProfile.getLanguage(), nameQuery);
+  }
+
   public List<ProjectQProfileLanguageAssociationDto> selectAllProjectAssociations(DbSession dbSession) {
     return mapper(dbSession).selectAllProjectAssociations();
   }
@@ -298,7 +310,7 @@ public class QualityProfileDao implements Dao {
     if (query == null) {
       return "%";
     }
-    return "%" + query.toUpperCase(Locale.ENGLISH) + "%";
+    return buildLikeValue(query.toUpperCase(Locale.ENGLISH), BEFORE_AND_AFTER);
   }
 
   private static QualityProfileMapper mapper(DbSession dbSession) {

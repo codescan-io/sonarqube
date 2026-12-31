@@ -131,6 +131,12 @@ public interface QualityProfileMapper {
     @Param("profileUuid") String profileUuid,
     @Param("nameOrKeyQuery") String nameOrKeyQuery);
 
+  List<ProjectQprofileAssociationDto> selectProjectsUsingDefaultProfileImplicitly(
+    @Param("organizationUuid") String organizationUuid,
+    @Param("profileUuid") String profileUuid,
+    @Param("language") String language,
+    @Param("nameOrKeyQuery") String nameOrKeyQuery);
+
   List<ProjectQProfileLanguageAssociationDto> selectAllProjectAssociations();
 
   List<String> selectUuidsOfCustomRuleProfiles(@Param("language") String language, @Param("name") String name);

@@ -32,12 +32,14 @@ import { useAiCreditsContext } from '../../../app/components/ai-credits/AiCredit
 
 const SALESFORCE_CONNECTION_PAGE_KEY = 'developer/salesforce_connection';
 const RESOLUTION_TRANSFER_PAGE_KEY = 'developer/resolution_transfer';
+const SLACK_PAGE_KEY = 'developer/slack';
 const IP_ALLOWLIST_PAGE_KEY = 'developer/ip_allowlist';
 
 // Module-level so the react-query key is a stable reference across renders.
 const FEATURE_FLAG_SETTING_KEYS = [
   GlobalSettingKeys.CodescanResolutionTransferEnabled,
   GlobalSettingKeys.CodescanIpAllowlistEnabled,
+  GlobalSettingKeys.CodescanSlackEnabled,
 ];
 
 interface Props {
@@ -76,6 +78,8 @@ export default function OrganizationNavigationAdministration({ billing, location
     featureFlagSettings?.find((setting) => setting?.key === key)?.value === 'true';
   const resolutionTransferEnabled = isFeatureOn(GlobalSettingKeys.CodescanResolutionTransferEnabled);
   const ipAllowlistEnabled = isFeatureOn(GlobalSettingKeys.CodescanIpAllowlistEnabled);
+  // With Slack off there is no way into the Slack page from the UI at all.
+  const slackEnabled = isFeatureOn(GlobalSettingKeys.CodescanSlackEnabled);
 
 
   const canSeeAdministration =
@@ -117,6 +121,7 @@ export default function OrganizationNavigationAdministration({ billing, location
             )
             .filter((e) => !isTrialOrganization || e.key !== SALESFORCE_CONNECTION_PAGE_KEY)
             .filter((e) => resolutionTransferEnabled || e.key !== RESOLUTION_TRANSFER_PAGE_KEY)
+            .filter((e) => slackEnabled || e.key !== SLACK_PAGE_KEY)
             .filter((e) => ipAllowlistEnabled || e.key !== IP_ALLOWLIST_PAGE_KEY)
             .map((extension) => (
             <DropdownMenu.ItemLink
